@@ -25,6 +25,7 @@ import {
   UserPlus,
   PlusCircle,
 } from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
 import { getDemoStore, subscribeToStore, DEFAULT_LIBRARY_SETTINGS } from '@/lib/store/demo-store';
 import { Seat, Profile, AttendanceSession, FeeRecord, PaymentMode } from '@/lib/types';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
@@ -130,7 +131,47 @@ export default function AdminPortalPage() {
 
   useEffect(() => {
     const store = getDemoStore();
-    const sync = () => {
+    const sync = async () => {
+      // 1. Try real Supabase tables first
+      const supabase = createClient();
+      if (supabase) {
+        try {
+          const [profilesRes, seatsRes, feesRes, sessionsRes] = await Promise.all([
+            supabase.from('profiles').select('*'),
+            supabase.from('seats').select('*'),
+            supabase.from('fee_records').select('*'),
+            supabase.from('attendance_sessions').select('*'),
+          ]);
+
+          if (profilesRes.data && profilesRes.data.length > 0) {
+            setProfiles(profilesRes.data);
+          } else {
+            setProfiles(store.getData().profiles);
+          }
+
+          if (seatsRes.data && seatsRes.data.length > 0) {
+            setSeats(seatsRes.data);
+            if (selectedSeat) {
+              const updated = seatsRes.data.find((s: Seat) => s.id === selectedSeat.id);
+              if (updated) setSelectedSeat(updated);
+            }
+          } else {
+            setSeats(store.getData().seats);
+          }
+
+          if (feesRes.data) {
+            setFees(feesRes.data.length > 0 ? feesRes.data : store.getData().fees);
+          }
+          if (sessionsRes.data) {
+            setSessions(sessionsRes.data.length > 0 ? sessionsRes.data : store.getData().sessions);
+          }
+          return;
+        } catch (err) {
+          console.warn('Supabase admin sync failed:', err);
+        }
+      }
+
+      // 2. Demo store fallback
       const data = store.getData();
       setSeats(data.seats);
       setProfiles(data.profiles);

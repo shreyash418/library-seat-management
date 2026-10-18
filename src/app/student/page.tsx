@@ -16,7 +16,9 @@ import {
   Receipt,
   Smartphone,
   ExternalLink,
+  Shield,
 } from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
 import { getDemoStore, subscribeToStore, DEFAULT_LIBRARY_SETTINGS } from '@/lib/store/demo-store';
 import { Seat, Profile, AttendanceSession, FeeRecord } from '@/lib/types';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
@@ -30,10 +32,76 @@ export default function StudentDashboardPage() {
   const [sessions, setSessions] = useState<AttendanceSession[]>([]);
   const [feeRecord, setFeeRecord] = useState<FeeRecord | null>(null);
   const [activeSeat, setActiveSeat] = useState<Seat | null>(null);
+  const [isSupabaseUser, setIsSupabaseUser] = useState(false);
 
   useEffect(() => {
     const store = getDemoStore();
-    const sync = () => {
+
+    const sync = async () => {
+      // 1. Check real Supabase authentication first
+      const supabase = createClient();
+      if (supabase) {
+        try {
+          const {
+            data: { user },
+          } = await supabase.auth.getUser();
+
+          if (user) {
+            setIsSupabaseUser(true);
+            const { data: profile } = await supabase
+              .from('profiles')
+              .select('*')
+              .eq('id', user.id)
+              .maybeSingle();
+
+            if (profile) {
+              setCurrentUser(profile);
+            }
+
+            // Real Seats
+            const { data: seatsData } = await supabase.from('seats').select('*');
+            if (seatsData && seatsData.length > 0) {
+              setSeats(seatsData);
+              const curSeat = seatsData.find(
+                (s: Seat) => s.current_user_id === user.id && (s.status === 'occupied' || s.status === 'break')
+              );
+              setActiveSeat(curSeat || null);
+            } else {
+              setSeats(store.getData().seats);
+            }
+
+            // Real User Sessions
+            const { data: sessData } = await supabase
+              .from('attendance_sessions')
+              .select('*')
+              .eq('user_id', user.id)
+              .order('check_in', { ascending: false });
+
+            if (sessData) {
+              setSessions(sessData);
+            }
+
+            // Real User Fee
+            const { data: feeData } = await supabase
+              .from('fee_records')
+              .select('*')
+              .eq('user_id', user.id)
+              .order('created_at', { ascending: false })
+              .limit(1)
+              .maybeSingle();
+
+            if (feeData) {
+              setFeeRecord(feeData);
+            }
+            return;
+          }
+        } catch (err) {
+          console.warn('Student page Supabase query failed:', err);
+        }
+      }
+
+      // 2. Demo Store Fallback
+      setIsSupabaseUser(false);
       const data = store.getData();
       const user = store.getCurrentUser();
       setCurrentUser(user);
@@ -102,6 +170,26 @@ export default function StudentDashboardPage() {
             </Link>
           </div>
         </div>
+
+        {/* ADMIN ACCOUNT ALERT BANNER */}
+        {currentUser?.role === 'admin' && (
+          <div className="p-4 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 text-blue-900 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs animate-in fade-in">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Shield className="w-5 h-5" />
+              </div>
+              <div className="text-xs">
+                <span className="font-extrabold text-sm text-blue-950 block">Administrator Account Detected</span>
+                You are signed in with an Admin account ({currentUser.email}). You have full privileges to manage library desks, students, and offline fees.
+              </div>
+            </div>
+            <Link href="/admin">
+              <Button variant="primary" size="sm" className="whitespace-nowrap font-bold bg-blue-600 hover:bg-blue-700 shadow-xs">
+                Go to Admin Portal &rarr;
+              </Button>
+            </Link>
+          </div>
+        )}
 
         {/* ACTIVE SEAT BANNER (If currently seated) */}
         {activeSeat && (
