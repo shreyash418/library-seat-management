@@ -1,5 +1,7 @@
 export type UserRole = 'admin' | 'student';
 
+export type StudentStatus = 'active' | 'disabled' | 'closed';
+
 export type SeatStatus = 'vacant' | 'occupied' | 'break' | 'maintenance';
 
 export type FeeStatus = 'paid' | 'pending' | 'overdue';
@@ -15,6 +17,10 @@ export interface Profile {
   monthly_fee: number;
   avatar_url?: string;
   created_at: string;
+  status?: StudentStatus;
+  renewal_day?: number;
+  admission_date?: string;
+  notes?: string;
 }
 
 export interface Seat {

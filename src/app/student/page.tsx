@@ -8,6 +8,7 @@ import {
   Calendar,
   CheckCircle,
   AlertTriangle,
+  AlertCircle,
   QrCode,
   ArrowRight,
   Sparkles,
@@ -228,6 +229,21 @@ export default function StudentDashboardPage() {
                 Go to Admin Portal &rarr;
               </Button>
             </Link>
+          </div>
+        )}
+
+        {/* ACCOUNT STATUS BANNER (If disabled or closed) */}
+        {currentUser && (currentUser.status === 'disabled' || currentUser.status === 'closed') && (
+          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 flex items-start gap-3 shadow-xs">
+            <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold text-sm text-rose-950">
+                Account Status: {currentUser.status.toUpperCase()}
+              </div>
+              <p className="text-xs text-rose-800 mt-0.5">
+                Your student account has been marked as <strong>{currentUser.status}</strong> by library administration. Study desk allocations and QR check-ins are restricted. Please reach out to the admin office to update your account status.
+              </p>
+            </div>
           </div>
         )}
 

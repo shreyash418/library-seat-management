@@ -109,12 +109,14 @@ function LoginForm() {
       // Demo Store fallback
       const store = getDemoStore();
       const res = store.loginWithCredentials(email);
-      if (res.success) {
+      if (res.success && res.profile) {
         if (res.profile.role === 'admin' && nextUrl === '/student') {
           router.push('/admin');
         } else {
           router.push(nextUrl);
         }
+      } else if (!res.success) {
+        setAuthError(res.error || 'Failed to sign in');
       }
     } catch (err: unknown) {
       const e = err as Error;

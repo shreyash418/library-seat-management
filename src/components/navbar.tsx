@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { BookOpen, QrCode, Shield, User, ChevronDown, Check, LogOut, ArrowRight, Sparkles } from 'lucide-react';
@@ -20,6 +20,25 @@ export function Navbar() {
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isSupabaseAuth, setIsSupabaseAuth] = useState(false);
+  const userMenuContainerRef = useRef<HTMLDivElement>(null);
+
+  // Close profile dropdown when clicking anywhere outside
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent | TouchEvent) {
+      if (
+        userMenuContainerRef.current &&
+        !userMenuContainerRef.current.contains(event.target as Node)
+      ) {
+        setIsUserMenuOpen(false);
+      }
+    }
+    if (isUserMenuOpen) {
+      document.addEventListener('pointerdown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('pointerdown', handleClickOutside);
+    };
+  }, [isUserMenuOpen]);
 
   useEffect(() => {
     const store = getDemoStore();
@@ -178,7 +197,7 @@ export function Navbar() {
               </Button>
 
               {/* User Account / Role Menu */}
-              <div className="relative">
+              <div className="relative" ref={userMenuContainerRef}>
                 {currentUser ? (
                   <button
                     type="button"
@@ -215,17 +234,11 @@ export function Navbar() {
                   </Link>
                 )}
 
-                {/* Dropdown Menu & Click-Outside Backdrop */}
+                {/* Dropdown Menu */}
                 {isUserMenuOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-40"
-                      onClick={() => setIsUserMenuOpen(false)}
-                    />
-                    <div
-                      className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-2xl border border-gray-200 py-2 z-50 animate-in fade-in zoom-in-95"
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                  <div
+                    className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-2xl border border-gray-200 py-2 z-50 animate-in fade-in zoom-in-95"
+                  >
                     {isSupabaseAuth ? (
                       // Real Authenticated Supabase User Menu
                       <div className="p-3 space-y-3">
@@ -339,7 +352,6 @@ export function Navbar() {
                       </>
                     )}
                   </div>
-                  </>
                 )}
               </div>
             </div>

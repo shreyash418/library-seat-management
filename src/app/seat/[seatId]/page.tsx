@@ -183,6 +183,8 @@ function SeatPageContent({ params }: SeatPageProps) {
         } catch {
           setEmailStatus('Email dispatcher offline');
         }
+      } else {
+        setEmailStatus(res.error || 'Check-in failed');
       }
     } finally {
       setActionLoading(false);
@@ -382,28 +384,40 @@ function SeatPageContent({ params }: SeatPageProps) {
 
                 {/* User Info confirmation or Sign In prompt */}
                 {currentUser ? (
-                  <>
-                    <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 text-left flex items-center justify-between text-xs">
-                      <div>
-                        <span className="text-gray-500 block text-[11px]">Checking in as:</span>
-                        <span className="font-bold text-gray-900">{currentUser.full_name}</span>
-                        <span className="text-gray-500 text-[10px] block">{currentUser.email}</span>
+                  currentUser.status === 'disabled' || currentUser.status === 'closed' ? (
+                    <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 text-xs text-rose-900 text-left space-y-2">
+                      <div className="font-bold text-sm text-rose-950 flex items-center gap-1.5">
+                        <AlertCircle className="w-4 h-4 text-rose-600" />
+                        Account {currentUser.status.toUpperCase()}
                       </div>
-                      <Badge variant="outline" className="text-[10px] bg-white">
-                        {currentUser.role?.toUpperCase()}
-                      </Badge>
+                      <p className="text-[11px] text-rose-800 leading-relaxed">
+                        Your library student account has been marked as <strong>{currentUser.status}</strong> by library administration. Desk check-in is not permitted. Please contact the front desk administrator to restore access.
+                      </p>
                     </div>
+                  ) : (
+                    <>
+                      <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 text-left flex items-center justify-between text-xs">
+                        <div>
+                          <span className="text-gray-500 block text-[11px]">Checking in as:</span>
+                          <span className="font-bold text-gray-900">{currentUser.full_name}</span>
+                          <span className="text-gray-500 text-[10px] block">{currentUser.email}</span>
+                        </div>
+                        <Badge variant="outline" className="text-[10px] bg-white">
+                          {currentUser.role?.toUpperCase()}
+                        </Badge>
+                      </div>
 
-                    <Button
-                      variant="primary"
-                      size="lg"
-                      onClick={handleCheckIn}
-                      disabled={actionLoading}
-                      className="w-full text-base py-3 shadow-lg shadow-emerald-600/25 font-bold cursor-pointer"
-                    >
-                      {actionLoading ? 'Allocating Seat...' : 'Check In to ' + seat.seat_number}
-                    </Button>
-                  </>
+                      <Button
+                        variant="primary"
+                        size="lg"
+                        onClick={handleCheckIn}
+                        disabled={actionLoading}
+                        className="w-full text-base py-3 shadow-lg shadow-emerald-600/25 font-bold cursor-pointer"
+                      >
+                        {actionLoading ? 'Allocating Seat...' : 'Check In to ' + seat.seat_number}
+                      </Button>
+                    </>
+                  )
                 ) : (
                   <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 text-left space-y-2">
                     <div className="font-bold text-sm text-amber-950 flex items-center gap-1.5">

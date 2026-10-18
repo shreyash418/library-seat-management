@@ -1,6 +1,54 @@
-'use client';
+import { Seat, Profile, AttendanceSession, FeeRecord, LibrarySettings, StudentStatus } from '../types';
 
-import { Seat, Profile, AttendanceSession, FeeRecord, LibrarySettings } from '../types';
+export function getFeeDueDateStatus(dueDateStr: string): {
+  daysRemaining: number;
+  isOverdue: boolean;
+  isDueSoon: boolean; // within 7 days
+  isDueToday: boolean;
+  label: string;
+} {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const due = new Date(dueDateStr);
+  due.setHours(0, 0, 0, 0);
+  const diffTime = due.getTime() - today.getTime();
+  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+  if (diffDays < 0) {
+    const abs = Math.abs(diffDays);
+    return {
+      daysRemaining: diffDays,
+      isOverdue: true,
+      isDueSoon: false,
+      isDueToday: false,
+      label: `Overdue by ${abs} ${abs === 1 ? 'day' : 'days'}`,
+    };
+  } else if (diffDays === 0) {
+    return {
+      daysRemaining: 0,
+      isOverdue: false,
+      isDueSoon: true,
+      isDueToday: true,
+      label: 'Due Today',
+    };
+  } else if (diffDays <= 7) {
+    return {
+      daysRemaining: diffDays,
+      isOverdue: false,
+      isDueSoon: true,
+      isDueToday: false,
+      label: `Due in ${diffDays} ${diffDays === 1 ? 'day' : 'days'}`,
+    };
+  } else {
+    return {
+      daysRemaining: diffDays,
+      isOverdue: false,
+      isDueSoon: false,
+      isDueToday: false,
+      label: `Due in ${diffDays} days`,
+    };
+  }
+}
 
 export const DEFAULT_LIBRARY_SETTINGS: LibrarySettings = {
   name: 'QuietStudy Library',
@@ -138,7 +186,15 @@ export function getDemoStore() {
         id: userId,
         full_name: 'Student',
         email: 'student@example.com',
+        status: 'active' as StudentStatus,
       };
+
+      if (user && (user.status === 'disabled' || user.status === 'closed')) {
+        return {
+          success: false,
+          error: `Your account is currently ${user.status.toUpperCase()}. Seat check-in is not permitted. Please contact library admin.`,
+        };
+      }
 
       if (seat.status === 'maintenance') {
         return { success: false, error: 'This desk is currently under maintenance.' };
@@ -378,6 +434,39 @@ export function getDemoStore() {
       fee.notes = details.notes || null;
       fee.paid_at = nowIso;
 
+      // Auto-schedule next month's fee renewal cycle
+      const student = data.profiles.find((p) => p.id === fee.user_id);
+      const studentRenewalDay = student?.renewal_day || (fee.due_date ? new Date(fee.due_date).getDate() : 1);
+
+      const currentDue = fee.due_date ? new Date(fee.due_date) : new Date();
+      const nextMonthDate = new Date(currentDue.getFullYear(), currentDue.getMonth() + 1, Math.min(studentRenewalDay, 28));
+      const nextMonthYear = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(nextMonthDate);
+      const nextDueDateStr = nextMonthDate.toISOString().split('T')[0];
+
+      const hasNextFee = data.fees.some(
+        (f) => f.user_id === fee.user_id && f.month_year === nextMonthYear
+      );
+
+      if (!hasNextFee && student?.status !== 'closed') {
+        data.fees.unshift({
+          id: `fee-${Date.now() + 1}`,
+          user_id: fee.user_id,
+          user_name: fee.user_name,
+          user_email: fee.user_email,
+          user_phone: fee.user_phone,
+          amount: student?.monthly_fee || fee.amount,
+          month_year: nextMonthYear,
+          due_date: nextDueDateStr,
+          status: 'pending',
+          payment_mode: null,
+          transaction_ref: null,
+          receipt_number: null,
+          notes: `Auto-generated renewal for ${nextMonthYear}`,
+          paid_at: null,
+          last_reminder_sent_at: null,
+        });
+      }
+
       saveStoredData(data);
       return {
         success: true,
@@ -396,13 +485,18 @@ export function getDemoStore() {
       }
     },
 
-    // 7. Student Onboarding (Admin or Self-Registration)
+    // 7. Student Management (Enroll, Edit, Delete, Status Toggle)
     enrollStudent(payload: {
+      id?: string;
       full_name: string;
       email: string;
       phone?: string;
       monthly_fee?: number;
       due_date?: string;
+      renewal_day?: number;
+      admission_date?: string;
+      notes?: string;
+      status?: StudentStatus;
     }) {
       const data = getStoredData();
       const existing = data.profiles.find(
@@ -413,9 +507,11 @@ export function getDemoStore() {
         return { success: false, error: 'A student with this email already exists.' };
       }
 
-      const newId = `student-${Date.now()}`;
-      const feeAmount = payload.monthly_fee || DEFAULT_LIBRARY_SETTINGS.monthly_default_fee;
+      const newId = payload.id || `student-${Date.now()}`;
+      const feeAmount = payload.monthly_fee ?? DEFAULT_LIBRARY_SETTINGS.monthly_default_fee;
       const nowIso = new Date().toISOString();
+      const dueDate = payload.due_date || new Date(Date.now() + 30 * 86400 * 1000).toISOString().split('T')[0];
+      const renewalDay = payload.renewal_day || new Date(dueDate).getDate();
 
       const newProfile: Profile = {
         id: newId,
@@ -424,14 +520,17 @@ export function getDemoStore() {
         role: 'student',
         phone: payload.phone || '',
         monthly_fee: feeAmount,
+        status: payload.status || 'active',
+        renewal_day: renewalDay,
+        admission_date: payload.admission_date || nowIso.split('T')[0],
+        notes: payload.notes || '',
         created_at: nowIso,
       };
 
-      data.profiles.push(newProfile);
+      data.profiles.unshift(newProfile);
 
       // Create initial fee record for current month
-      const currentMonth = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(new Date());
-      const dueDate = payload.due_date || new Date(Date.now() + 15 * 86400 * 1000).toISOString().split('T')[0];
+      const currentMonth = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(new Date(dueDate));
 
       const newFee: FeeRecord = {
         id: `fee-${Date.now()}`,
@@ -446,15 +545,138 @@ export function getDemoStore() {
         payment_mode: null,
         transaction_ref: null,
         receipt_number: null,
-        notes: 'Initial admission fee record',
+        notes: payload.notes ? `Admission: ${payload.notes}` : 'Initial admission fee record',
         paid_at: null,
         last_reminder_sent_at: null,
       };
 
-      data.fees.push(newFee);
+      data.fees.unshift(newFee);
 
       saveStoredData(data);
       return { success: true, message: 'Student enrolled successfully!', profile: newProfile };
+    },
+
+    updateStudent(
+      studentId: string,
+      updates: {
+        full_name?: string;
+        email?: string;
+        phone?: string;
+        monthly_fee?: number;
+        renewal_day?: number;
+        status?: StudentStatus;
+        notes?: string;
+        admission_date?: string;
+        due_date?: string;
+      }
+    ) {
+      const data = getStoredData();
+      const profile = data.profiles.find((p) => p.id === studentId);
+      if (!profile) return { success: false, error: 'Student not found' };
+
+      if (updates.full_name !== undefined) profile.full_name = updates.full_name.trim();
+      if (updates.email !== undefined) profile.email = updates.email.trim().toLowerCase();
+      if (updates.phone !== undefined) profile.phone = updates.phone.trim();
+      if (updates.monthly_fee !== undefined) profile.monthly_fee = updates.monthly_fee;
+      if (updates.renewal_day !== undefined) profile.renewal_day = updates.renewal_day;
+      if (updates.notes !== undefined) profile.notes = updates.notes;
+      if (updates.admission_date !== undefined) profile.admission_date = updates.admission_date;
+
+      if (updates.status !== undefined) {
+        profile.status = updates.status;
+        // If disabled or closed, automatically vacate active seat
+        if (updates.status === 'disabled' || updates.status === 'closed') {
+          data.seats.forEach((seat) => {
+            if (seat.current_user_id === studentId) {
+              seat.status = 'vacant';
+              seat.current_user_id = null;
+              seat.current_user_name = null;
+              seat.current_user_email = null;
+              seat.session_started_at = null;
+              seat.break_started_at = null;
+              seat.updated_at = new Date().toISOString();
+            }
+          });
+          data.sessions.forEach((sess) => {
+            if (sess.user_id === studentId && (sess.status === 'active' || sess.status === 'break')) {
+              sess.status = 'completed';
+              sess.check_out = new Date().toISOString();
+            }
+          });
+        }
+      }
+
+      // Sync name & email into fee records
+      data.fees.forEach((f) => {
+        if (f.user_id === studentId) {
+          if (updates.full_name) f.user_name = updates.full_name.trim();
+          if (updates.email) f.user_email = updates.email.trim().toLowerCase();
+          if (updates.phone !== undefined) f.user_phone = updates.phone.trim();
+          if (f.status === 'pending') {
+            if (updates.monthly_fee !== undefined) f.amount = updates.monthly_fee;
+            if (updates.due_date) f.due_date = updates.due_date;
+          }
+        }
+      });
+
+      // Sync into seats
+      data.seats.forEach((s) => {
+        if (s.current_user_id === studentId) {
+          if (updates.full_name) s.current_user_name = updates.full_name.trim();
+          if (updates.email) s.current_user_email = updates.email.trim().toLowerCase();
+        }
+      });
+
+      saveStoredData(data);
+      return { success: true, message: 'Student details updated successfully!', profile };
+    },
+
+    deleteStudent(studentId: string) {
+      const data = getStoredData();
+      const index = data.profiles.findIndex((p) => p.id === studentId);
+      if (index === -1) return { success: false, error: 'Student not found' };
+
+      const removed = data.profiles[index];
+      data.profiles.splice(index, 1);
+
+      // Auto-vacate any seat currently occupied by this student
+      data.seats.forEach((seat) => {
+        if (seat.current_user_id === studentId) {
+          seat.status = 'vacant';
+          seat.current_user_id = null;
+          seat.current_user_name = null;
+          seat.current_user_email = null;
+          seat.session_started_at = null;
+          seat.break_started_at = null;
+          seat.updated_at = new Date().toISOString();
+        }
+      });
+
+      // Close sessions
+      data.sessions.forEach((sess) => {
+        if (sess.user_id === studentId && (sess.status === 'active' || sess.status === 'break')) {
+          sess.status = 'completed';
+          sess.check_out = new Date().toISOString();
+        }
+      });
+
+      // Remove fee records
+      data.fees = data.fees.filter((f) => f.user_id !== studentId);
+
+      // Clear current user if it was this student
+      if (typeof window !== 'undefined') {
+        const curr = localStorage.getItem(CURRENT_USER_KEY);
+        if (curr === studentId) {
+          localStorage.removeItem(CURRENT_USER_KEY);
+        }
+      }
+
+      saveStoredData(data);
+      return { success: true, message: `Student ${removed.full_name} deleted successfully.` };
+    },
+
+    toggleStudentStatus(studentId: string, status: StudentStatus) {
+      return this.updateStudent(studentId, { status });
     },
 
     // 8. Add New Desk (Admin)
@@ -494,6 +716,12 @@ export function getDemoStore() {
       const existing = data.profiles.find((p) => p.email.toLowerCase() === email.toLowerCase());
 
       if (existing) {
+        if (existing.status === 'disabled' || existing.status === 'closed') {
+          return {
+            success: false,
+            error: `Your account is marked as ${existing.status.toUpperCase()}. Login is restricted. Please contact library administration.`,
+          };
+        }
         if (typeof window !== 'undefined') {
           localStorage.setItem(CURRENT_USER_KEY, existing.id);
           notify();

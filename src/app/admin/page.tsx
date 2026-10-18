@@ -24,10 +24,18 @@ import {
   Sparkles,
   UserPlus,
   PlusCircle,
+  Edit2,
+  Trash2,
+  UserCheck2,
+  UserX,
+  Calendar,
+  Send,
+  Check,
+  AlertTriangle,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { getDemoStore, subscribeToStore, DEFAULT_LIBRARY_SETTINGS } from '@/lib/store/demo-store';
-import { Seat, Profile, AttendanceSession, FeeRecord, PaymentMode } from '@/lib/types';
+import { getDemoStore, subscribeToStore, DEFAULT_LIBRARY_SETTINGS, getFeeDueDateStatus } from '@/lib/store/demo-store';
+import { Seat, Profile, AttendanceSession, FeeRecord, PaymentMode, StudentStatus } from '@/lib/types';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -55,9 +63,47 @@ export default function AdminPortalPage() {
   const [feeNotes, setFeeNotes] = useState('');
   const [isSubmittingFee, setIsSubmittingFee] = useState(false);
 
+  // Auto-reminders state
+  const [isAutoReminding, setIsAutoReminding] = useState(false);
+  const [sendingFeeId, setSendingFeeId] = useState<string | null>(null);
+
   // Student history modal
   const [selectedStudent, setSelectedStudent] = useState<Profile | null>(null);
   const [isStudentHistoryOpen, setIsStudentHistoryOpen] = useState(false);
+
+  // Student filtering & control state
+  const [studentStatusFilter, setStudentStatusFilter] = useState<'all' | 'active' | 'disabled' | 'closed'>('all');
+
+  // Edit Student modal state
+  const [isEditStudentOpen, setIsEditStudentOpen] = useState(false);
+  const [editingStudent, setEditingStudent] = useState<Profile | null>(null);
+  const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
+  const [editForm, setEditForm] = useState<{
+    full_name: string;
+    email: string;
+    phone: string;
+    monthly_fee: string;
+    renewal_day: string;
+    status: StudentStatus;
+    admission_date: string;
+    due_date: string;
+    notes: string;
+  }>({
+    full_name: '',
+    email: '',
+    phone: '',
+    monthly_fee: '800',
+    renewal_day: '1',
+    status: 'active',
+    admission_date: '',
+    due_date: '',
+    notes: '',
+  });
+
+  // Delete Student modal state
+  const [isDeleteStudentOpen, setIsDeleteStudentOpen] = useState(false);
+  const [deletingStudent, setDeletingStudent] = useState<Profile | null>(null);
+  const [isSubmittingDelete, setIsSubmittingDelete] = useState(false);
 
   // Notification / Toast banner
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
@@ -74,6 +120,8 @@ export default function AdminPortalPage() {
   const [newStudentPhone, setNewStudentPhone] = useState('');
   const [newStudentFee, setNewStudentFee] = useState('800');
   const [newStudentDueDate, setNewStudentDueDate] = useState('');
+  const [newStudentRenewalDay, setNewStudentRenewalDay] = useState('');
+  const [newStudentNotes, setNewStudentNotes] = useState('');
 
   // Add Desk modal state
   const [isAddDeskOpen, setIsAddDeskOpen] = useState(false);
@@ -88,7 +136,9 @@ export default function AdminPortalPage() {
 
   const sync = useCallback(async () => {
     const store = getDemoStore();
+    const localData = store.getData();
     const supabase = createClient();
+
     if (supabase) {
       try {
         const [profilesRes, seatsRes, feesRes, sessionsRes] = await Promise.all([
@@ -98,48 +148,63 @@ export default function AdminPortalPage() {
           supabase.from('attendance_sessions').select('*').order('check_in', { ascending: false }),
         ]);
 
-        if (profilesRes.data) {
-          setProfiles(profilesRes.data);
-        } else {
-          setProfiles(store.getData().profiles);
-        }
-
-        if (seatsRes.data && seatsRes.data.length > 0) {
-          setSeats(seatsRes.data);
-          if (selectedSeat) {
-            const updated = seatsRes.data.find((s: Seat) => s.id === selectedSeat.id);
-            if (updated) setSelectedSeat(updated);
+        // Merge DB profiles with local profiles to guarantee enrolled students are immediately visible
+        const dbProfiles: Profile[] = profilesRes.data || [];
+        const mergedProfiles = [...dbProfiles];
+        for (const lp of localData.profiles) {
+          if (!mergedProfiles.some((p) => p.id === lp.id || p.email.toLowerCase() === lp.email.toLowerCase())) {
+            mergedProfiles.push(lp);
           }
-        } else {
-          setSeats(store.getData().seats);
+        }
+        setProfiles(mergedProfiles);
+
+        // Merge Seats
+        const dbSeats: Seat[] = seatsRes.data || [];
+        const mergedSeats = [...dbSeats];
+        for (const ls of localData.seats) {
+          if (!mergedSeats.some((s) => s.id === ls.id || s.seat_number.toLowerCase() === ls.seat_number.toLowerCase())) {
+            mergedSeats.push(ls);
+          }
+        }
+        setSeats(mergedSeats);
+        if (selectedSeat) {
+          const updated = mergedSeats.find((s) => s.id === selectedSeat.id);
+          if (updated) setSelectedSeat(updated);
         }
 
-        if (feesRes.data) {
-          setFees(feesRes.data);
-        } else {
-          setFees(store.getData().fees);
+        // Merge Fees
+        const dbFees: FeeRecord[] = feesRes.data || [];
+        const mergedFees = [...dbFees];
+        for (const lf of localData.fees) {
+          if (!mergedFees.some((f) => f.id === lf.id)) {
+            mergedFees.push(lf);
+          }
         }
+        setFees(mergedFees);
 
-        if (sessionsRes.data) {
-          setSessions(sessionsRes.data);
-        } else {
-          setSessions(store.getData().sessions);
+        // Merge Sessions
+        const dbSessions: AttendanceSession[] = sessionsRes.data || [];
+        const mergedSessions = [...dbSessions];
+        for (const ls of localData.sessions) {
+          if (!mergedSessions.some((s) => s.id === ls.id)) {
+            mergedSessions.push(ls);
+          }
         }
+        setSessions(mergedSessions);
         return;
       } catch (err) {
-        console.warn('Supabase admin sync failed:', err);
+        console.warn('Supabase admin sync error:', err);
       }
     }
 
-    // Demo store fallback
-    const data = store.getData();
-    setSeats(data.seats);
-    setProfiles(data.profiles);
-    setFees(data.fees);
-    setSessions(data.sessions);
+    // Pure local fallback
+    setSeats(localData.seats);
+    setProfiles(localData.profiles);
+    setFees(localData.fees);
+    setSessions(localData.sessions);
 
     if (selectedSeat) {
-      const updated = data.seats.find((s) => s.id === selectedSeat.id);
+      const updated = localData.seats.find((s) => s.id === selectedSeat.id);
       if (updated) setSelectedSeat(updated);
     }
   }, [selectedSeat]);
@@ -157,7 +222,8 @@ export default function AdminPortalPage() {
     const studentPhone = newStudentPhone.trim();
     const feeAmount = Number(newStudentFee) || 800;
     const currentMonth = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(new Date());
-    const dueDate = newStudentDueDate || new Date(Date.now() + 15 * 86400 * 1000).toISOString().split('T')[0];
+    const dueDate = newStudentDueDate || new Date(Date.now() + 30 * 86400 * 1000).toISOString().split('T')[0];
+    const renewalDay = newStudentRenewalDay ? Number(newStudentRenewalDay) : new Date(dueDate).getDate();
 
     if (!studentName || !studentEmail) {
       showToast('Please enter both student name and email', 'error');
@@ -191,26 +257,28 @@ export default function AdminPortalPage() {
             month_year: currentMonth,
             due_date: dueDate,
             status: 'pending',
-            notes: 'Initial admission fee record',
+            notes: newStudentNotes ? `Admission: ${newStudentNotes}` : 'Initial admission fee record',
           });
         } else {
           console.warn('Supabase profile insert error:', profileErr);
           if (profileErr.code === '42501' || profileErr.message?.includes('violates row-level security')) {
-            showToast('Note: Run migration 002 in Supabase SQL editor to enable database writes. Enrolled locally.', 'info');
-          } else if (profileErr.message?.includes('foreign key constraint')) {
-            showToast('Note: Run migration 002 in Supabase SQL editor to drop offline foreign key. Enrolled locally.', 'info');
+            showToast('Note: Run migration 002 in Supabase SQL editor for cloud DB sync. Saved locally.', 'info');
           }
         }
       }
 
-      // Also save to active application store
+      // Also save to active application store with the exact same UUID and fields
       const store = getDemoStore();
       store.enrollStudent({
+        id: studentId,
         full_name: studentName,
         email: studentEmail,
         phone: studentPhone,
         monthly_fee: feeAmount,
         due_date: dueDate,
+        renewal_day: renewalDay,
+        status: 'active',
+        notes: newStudentNotes,
       });
 
       await sync();
@@ -222,10 +290,180 @@ export default function AdminPortalPage() {
       setNewStudentPhone('');
       setNewStudentFee('800');
       setNewStudentDueDate('');
+      setNewStudentRenewalDay('');
+      setNewStudentNotes('');
     } catch (err: any) {
       showToast(err.message || 'Failed to enroll student', 'error');
     } finally {
       setIsSubmittingStudent(false);
+    }
+  };
+
+  // Quick Student Status Toggle (Active / Disabled / Closed)
+  const handleToggleStudentStatus = async (studentId: string, newStatus: StudentStatus) => {
+    try {
+      const supabase = createClient();
+      if (supabase) {
+        try {
+          await supabase.from('profiles').update({ status: newStatus }).eq('id', studentId);
+        } catch (err) {
+          console.warn('Supabase status toggle error:', err);
+        }
+      }
+      const store = getDemoStore();
+      store.toggleStudentStatus(studentId, newStatus);
+      await sync();
+      showToast(`Student status updated to ${newStatus.toUpperCase()}`);
+    } catch (err: any) {
+      showToast(err.message || 'Failed to update student status', 'error');
+    }
+  };
+
+  // Open Edit Student Modal
+  const handleOpenEditStudent = (student: Profile) => {
+    setEditingStudent(student);
+    const existingFee = fees.find((f) => f.user_id === student.id && f.status === 'pending');
+    setEditForm({
+      full_name: student.full_name,
+      email: student.email,
+      phone: student.phone || '',
+      monthly_fee: String(student.monthly_fee ?? 800),
+      renewal_day: String(student.renewal_day || (existingFee ? new Date(existingFee.due_date).getDate() : 1)),
+      status: student.status || 'active',
+      admission_date: student.admission_date || student.created_at?.split('T')[0] || '',
+      due_date: existingFee?.due_date || '',
+      notes: student.notes || '',
+    });
+    setIsEditStudentOpen(true);
+  };
+
+  // Submit Edit Student
+  const handleEditStudentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingStudent) return;
+    setIsSubmittingEdit(true);
+    try {
+      const updates = {
+        full_name: editForm.full_name.trim(),
+        email: editForm.email.trim().toLowerCase(),
+        phone: editForm.phone.trim(),
+        monthly_fee: Number(editForm.monthly_fee) || 800,
+        renewal_day: Number(editForm.renewal_day) || 1,
+        status: editForm.status,
+        admission_date: editForm.admission_date,
+        due_date: editForm.due_date,
+        notes: editForm.notes.trim(),
+      };
+
+      const supabase = createClient();
+      if (supabase) {
+        try {
+          await supabase.from('profiles').update({
+            full_name: updates.full_name,
+            email: updates.email,
+            phone: updates.phone || null,
+            monthly_fee: updates.monthly_fee,
+          }).eq('id', editingStudent.id);
+        } catch (err) {
+          console.warn('Supabase student update error:', err);
+        }
+      }
+
+      const store = getDemoStore();
+      store.updateStudent(editingStudent.id, updates);
+      await sync();
+      setIsEditStudentOpen(false);
+      showToast(`Student ${updates.full_name} updated successfully!`);
+    } catch (err: any) {
+      showToast(err.message || 'Failed to update student', 'error');
+    } finally {
+      setIsSubmittingEdit(false);
+    }
+  };
+
+  // Open Delete Student Modal
+  const handleOpenDeleteStudent = (student: Profile) => {
+    setDeletingStudent(student);
+    setIsDeleteStudentOpen(true);
+  };
+
+  // Submit Delete Student
+  const handleDeleteStudentSubmit = async () => {
+    if (!deletingStudent) return;
+    setIsSubmittingDelete(true);
+    try {
+      const supabase = createClient();
+      if (supabase) {
+        try {
+          await supabase.from('profiles').delete().eq('id', deletingStudent.id);
+          await supabase.from('fee_records').delete().eq('user_id', deletingStudent.id);
+        } catch (err) {
+          console.warn('Supabase student delete error:', err);
+        }
+      }
+
+      const store = getDemoStore();
+      store.deleteStudent(deletingStudent.id);
+      await sync();
+      setIsDeleteStudentOpen(false);
+      showToast(`Student ${deletingStudent.full_name} deleted successfully.`);
+    } catch (err: any) {
+      showToast(err.message || 'Failed to delete student', 'error');
+    } finally {
+      setIsSubmittingDelete(false);
+      setDeletingStudent(null);
+    }
+  };
+
+  // Batch Auto-Dispatch Daily Reminders for Last 7 Days & Overdue
+  const handleAutoDispatchDailyReminders = async () => {
+    const dueSoonOrOverdueFees = fees.filter((f) => {
+      if (f.status === 'paid') return false;
+      const status = getFeeDueDateStatus(f.due_date);
+      return status.daysRemaining <= 7;
+    });
+
+    if (dueSoonOrOverdueFees.length === 0) {
+      showToast('All fees are up to date! No students due within 7 days or overdue.', 'info');
+      return;
+    }
+
+    setIsAutoReminding(true);
+    let successCount = 0;
+    const store = getDemoStore();
+
+    try {
+      for (const fee of dueSoonOrOverdueFees) {
+        try {
+          store.markReminderSent(fee.id);
+          const res = await fetch('/api/email/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: 'fee_reminder',
+              payload: {
+                toEmail: fee.user_email,
+                studentName: fee.user_name,
+                dueAmount: fee.amount,
+                dueDate: fee.due_date,
+                monthYear: fee.month_year,
+                upiId: DEFAULT_LIBRARY_SETTINGS.upi_id,
+                upiName: DEFAULT_LIBRARY_SETTINGS.upi_name,
+              },
+            }),
+          });
+          const data = await res.json();
+          if (data.success) {
+            successCount++;
+          }
+        } catch (err) {
+          console.warn('Batch reminder error for', fee.user_email, err);
+        }
+      }
+      await sync();
+      showToast(`Successfully dispatched daily reminders to ${successCount} student(s)!`, 'success');
+    } finally {
+      setIsAutoReminding(false);
     }
   };
 
@@ -421,11 +659,22 @@ export default function AdminPortalPage() {
   );
 
   const studentProfiles = profiles.filter((p) => p.role === 'student');
-  const filteredStudents = studentProfiles.filter(
-    (s) =>
+  const activeStudentsCount = studentProfiles.filter((s) => !s.status || s.status === 'active').length;
+  const disabledStudentsCount = studentProfiles.filter((s) => s.status === 'disabled').length;
+  const closedStudentsCount = studentProfiles.filter((s) => s.status === 'closed').length;
+
+  const filteredStudents = studentProfiles.filter((s) => {
+    const matchesSearch =
       s.full_name.toLowerCase().includes(searchStudentQuery.toLowerCase()) ||
-      s.email.toLowerCase().includes(searchStudentQuery.toLowerCase())
-  );
+      s.email.toLowerCase().includes(searchStudentQuery.toLowerCase()) ||
+      (s.phone || '').includes(searchStudentQuery);
+
+    if (!matchesSearch) return false;
+
+    const currentStatus = s.status || 'active';
+    if (studentStatusFilter === 'all') return true;
+    return currentStatus === studentStatusFilter;
+  });
 
   return (
     <div className="min-h-screen bg-gray-50/70 pb-20 pt-8">
@@ -682,6 +931,55 @@ export default function AdminPortalPage() {
         {/* TAB 2: OFFLINE FEE TRACKER */}
         {activeTab === 'fees' && (
           <div className="space-y-6">
+            {/* Auto-Reminder Banner */}
+            {(() => {
+              const dueSoonOrOverdueFees = fees.filter((f) => {
+                if (f.status === 'paid') return false;
+                const status = getFeeDueDateStatus(f.due_date);
+                return status.daysRemaining <= 7;
+              });
+
+              return (
+                <div className="bg-gradient-to-r from-amber-50 via-orange-50 to-amber-50 border border-amber-200 rounded-2xl p-4.5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+                      <Clock className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="font-bold text-gray-900 text-sm flex items-center gap-2">
+                        <span>Daily Fee Reminder Automation (Last 7 Days &amp; Overdue)</span>
+                        <span className="bg-amber-200 text-amber-900 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                          {dueSoonOrOverdueFees.length} Pending
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-600 mt-1">
+                        Automatically scans for students whose fee renewal is due within the last 7 days or overdue. Dispatches instant personalized HTML emails with library UPI QR codes.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleAutoDispatchDailyReminders}
+                    disabled={isAutoReminding || dueSoonOrOverdueFees.length === 0}
+                    className="bg-amber-600 hover:bg-amber-700 text-white shadow-sm shrink-0 gap-1.5 cursor-pointer font-bold whitespace-nowrap"
+                  >
+                    {isAutoReminding ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        Dispatching Reminders...
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-3.5 h-3.5" />
+                        Auto-Dispatch Daily Reminders ({dueSoonOrOverdueFees.length})
+                      </>
+                    )}
+                  </Button>
+                </div>
+              );
+            })()}
+
             <Card className="shadow-xs">
               <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
                 <div>
@@ -732,80 +1030,123 @@ export default function AdminPortalPage() {
                           </td>
                         </tr>
                       ) : (
-                        filteredFees.map((fee) => (
-                        <tr key={fee.id} className="hover:bg-gray-50/80 transition-colors">
-                          <td className="py-3.5 px-3">
-                            <div className="font-bold text-gray-900">{fee.user_name}</div>
-                            <div className="text-[10px] text-gray-400">{fee.user_email}</div>
-                            {fee.user_phone && (
-                              <div className="text-[10px] text-gray-400">{fee.user_phone}</div>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-3 font-medium">{fee.month_year}</td>
-                          <td className="py-3.5 px-3 font-extrabold text-gray-900 text-sm">
-                            ₹{fee.amount}
-                          </td>
-                          <td className="py-3.5 px-3 font-medium">{fee.due_date}</td>
-                          <td className="py-3.5 px-3">
-                            <Badge variant={fee.status}>
-                              {fee.status.toUpperCase()}
-                            </Badge>
-                          </td>
-                          <td className="py-3.5 px-3 text-[11px]">
-                            {fee.status === 'paid' ? (
-                              <div>
-                                <span className="font-semibold text-emerald-800 uppercase">
-                                  {fee.payment_mode || 'UPI'}
-                                </span>
-                                <div className="text-[10px] font-mono text-gray-500">
-                                  {fee.receipt_number}
-                                </div>
-                                {fee.transaction_ref && (
-                                  <div className="text-[10px] text-gray-400 truncate max-w-[150px]">
-                                    Ref: {fee.transaction_ref}
+                        filteredFees.map((fee) => {
+                          const dueStatus = getFeeDueDateStatus(fee.due_date);
+
+                          return (
+                            <tr key={fee.id} className="hover:bg-gray-50/80 transition-colors">
+                              <td className="py-3.5 px-3">
+                                <div className="font-bold text-gray-900">{fee.user_name}</div>
+                                <div className="text-[10px] text-gray-400">{fee.user_email}</div>
+                                {fee.user_phone && (
+                                  <div className="text-[10px] text-gray-400">{fee.user_phone}</div>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-3 font-medium">{fee.month_year}</td>
+                              <td className="py-3.5 px-3 font-extrabold text-gray-900 text-sm">
+                                ₹{fee.amount}
+                              </td>
+                              <td className="py-3.5 px-3">
+                                <div className="font-semibold text-gray-900">{fee.due_date}</div>
+                                {fee.status !== 'paid' && (
+                                  <div className="mt-1">
+                                    <span
+                                      className={`inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                        dueStatus.isOverdue
+                                          ? 'bg-rose-100 text-rose-800'
+                                          : dueStatus.isDueToday
+                                          ? 'bg-amber-100 text-amber-900 animate-pulse'
+                                          : dueStatus.isDueSoon
+                                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                          : 'bg-gray-100 text-gray-600'
+                                      }`}
+                                    >
+                                      {dueStatus.label}
+                                    </span>
                                   </div>
                                 )}
-                              </div>
-                            ) : (
-                              <span className="text-gray-400 italic">Awaiting Payment</span>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-3 text-right space-x-1.5 whitespace-nowrap">
-                            {fee.status !== 'paid' && (
-                              <>
-                                <Button
-                                  variant="primary"
-                                  size="sm"
-                                  onClick={() => {
-                                    setSelectedFee(fee);
-                                    setIsFeeModalOpen(true);
-                                  }}
-                                  className="text-xs"
-                                >
-                                  Mark as Paid
-                                </Button>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleSendReminder(fee)}
-                                  className="text-xs gap-1"
-                                  title="Send instant HTML email via Nodemailer"
-                                >
-                                  <Mail className="w-3 h-3 text-amber-600" />
-                                  Send Reminder
-                                </Button>
-                              </>
-                            )}
+                                {fee.last_reminder_sent_at && (
+                                  <div className="text-[10px] text-gray-400 mt-1 flex items-center gap-1">
+                                    <Mail className="w-2.5 h-2.5" />
+                                    Sent {new Date(fee.last_reminder_sent_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-3">
+                                <Badge variant={fee.status}>
+                                  {fee.status.toUpperCase()}
+                                </Badge>
+                              </td>
+                              <td className="py-3.5 px-3 text-[11px]">
+                                {fee.status === 'paid' ? (
+                                  <div>
+                                    <span className="font-semibold text-emerald-800 uppercase">
+                                      {fee.payment_mode || 'UPI'}
+                                    </span>
+                                    <div className="text-[10px] font-mono text-gray-500">
+                                      {fee.receipt_number}
+                                    </div>
+                                    {fee.transaction_ref && (
+                                      <div className="text-[10px] text-gray-400 truncate max-w-[150px]">
+                                        Ref: {fee.transaction_ref}
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-gray-400 italic">Awaiting Payment</span>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-3 text-right space-x-1.5 whitespace-nowrap">
+                                {fee.status !== 'paid' && (
+                                  <>
+                                    <Button
+                                      variant="primary"
+                                      size="sm"
+                                      onClick={() => {
+                                        setSelectedFee(fee);
+                                        setIsFeeModalOpen(true);
+                                      }}
+                                      className="text-xs cursor-pointer"
+                                    >
+                                      Mark as Paid
+                                    </Button>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={async () => {
+                                        setSendingFeeId(fee.id);
+                                        try {
+                                          await handleSendReminder(fee);
+                                          await sync();
+                                        } finally {
+                                          setSendingFeeId(null);
+                                        }
+                                      }}
+                                      disabled={sendingFeeId === fee.id}
+                                      className="text-xs gap-1 cursor-pointer"
+                                      title="Send instant HTML email via Nodemailer"
+                                    >
+                                      {sendingFeeId === fee.id ? (
+                                        <RefreshCw className="w-3 h-3 animate-spin text-amber-600" />
+                                      ) : (
+                                        <Mail className="w-3 h-3 text-amber-600" />
+                                      )}
+                                      Send Reminder
+                                    </Button>
+                                  </>
+                                )}
 
-                            {fee.status === 'paid' && (
-                              <span className="inline-flex items-center gap-1 text-emerald-700 text-xs font-semibold">
-                                <CheckCircle className="w-3.5 h-3.5" />
-                                Paid &amp; Receipted
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      )))}
+                                {fee.status === 'paid' && (
+                                  <span className="inline-flex items-center gap-1 text-emerald-700 text-xs font-semibold">
+                                    <CheckCircle className="w-3.5 h-3.5" />
+                                    Paid &amp; Receipted
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -814,52 +1155,88 @@ export default function AdminPortalPage() {
           </div>
         )}
 
-        {/* TAB 3: ENROLLED STUDENTS & ATTENDANCE LOG */}
+        {/* TAB 3: ENROLLED STUDENTS & COMPLETE CONTROL */}
         {activeTab === 'students' && (
           <div className="space-y-6">
             <Card className="shadow-xs">
-              <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
-                <div>
-                  <CardTitle className="text-lg font-bold text-gray-900">
-                    Enrolled Students Directory
-                  </CardTitle>
-                  <CardDescription className="text-xs text-gray-500">
-                    Search students, view full attendance session histories, and fee compliance.
-                  </CardDescription>
+              <CardHeader className="flex flex-col gap-4 pb-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <CardTitle className="text-lg font-bold text-gray-900">
+                      Enrolled Students &amp; Account Control
+                    </CardTitle>
+                    <CardDescription className="text-xs text-gray-500">
+                      Full administrative control: Edit profiles, manage monthly fee renewal dates, disable/enable accounts, or mark as closed.
+                    </CardDescription>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto">
+                    <div className="relative w-full sm:w-64">
+                      <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-3" />
+                      <Input
+                        placeholder="Search by name, email, or phone..."
+                        value={searchStudentQuery}
+                        onChange={(e) => setSearchStudentQuery(e.target.value)}
+                        className="pl-8 text-xs"
+                      />
+                    </div>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => setIsAddStudentOpen(true)}
+                      className="gap-1.5 whitespace-nowrap text-xs w-full sm:w-auto font-bold shadow-xs cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      Enroll New Student
+                    </Button>
+                  </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto">
-                  <div className="relative w-full sm:w-64">
-                    <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-3" />
-                    <Input
-                      placeholder="Search by student name or email..."
-                      value={searchStudentQuery}
-                      onChange={(e) => setSearchStudentQuery(e.target.value)}
-                      className="pl-8 text-xs"
-                    />
-                  </div>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => setIsAddStudentOpen(true)}
-                    className="gap-1.5 whitespace-nowrap text-xs w-full sm:w-auto font-bold shadow-xs cursor-pointer"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    Enroll New Student
-                  </Button>
+                {/* Status Filter Tabs */}
+                <div className="flex items-center gap-2 pt-2 border-t border-gray-100 flex-wrap">
+                  <span className="text-xs font-semibold text-gray-500 mr-1">Filter by Status:</span>
+                  {(
+                    [
+                      { id: 'all', label: 'All Students', count: studentProfiles.length },
+                      { id: 'active', label: 'Active', count: activeStudentsCount },
+                      { id: 'disabled', label: 'Disabled / Suspended', count: disabledStudentsCount },
+                      { id: 'closed', label: 'Closed / Left', count: closedStudentsCount },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setStudentStatusFilter(tab.id)}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
+                        studentStatusFilter === tab.id
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
+                          studentStatusFilter === tab.id ? 'bg-emerald-800 text-white' : 'bg-gray-200 text-gray-700'
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    </button>
+                  ))}
                 </div>
               </CardHeader>
+
               <CardContent>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-gray-50 text-gray-500 uppercase text-[10px] tracking-wider border-y border-gray-100">
                       <tr>
                         <th className="py-3 px-3 font-semibold">Student Name</th>
-                        <th className="py-3 px-3 font-semibold">Email</th>
-                        <th className="py-3 px-3 font-semibold">Phone</th>
-                        <th className="py-3 px-3 font-semibold">Total Sessions</th>
-                        <th className="py-3 px-3 font-semibold">Study Hours</th>
-                        <th className="py-3 px-3 font-semibold text-right">Attendance Log</th>
+                        <th className="py-3 px-3 font-semibold">Contact Info</th>
+                        <th className="py-3 px-3 font-semibold">Fee &amp; Renewal Day</th>
+                        <th className="py-3 px-3 font-semibold">Account Status</th>
+                        <th className="py-3 px-3 font-semibold">Attendance Activity</th>
+                        <th className="py-3 px-3 font-semibold text-right">Student Controls</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 text-gray-700">
@@ -868,9 +1245,9 @@ export default function AdminPortalPage() {
                           <td colSpan={6} className="py-12 text-center text-xs text-gray-500">
                             <div className="flex flex-col items-center justify-center gap-2">
                               <Users className="w-8 h-8 text-gray-300" />
-                              <span className="font-semibold text-gray-700">No students registered yet</span>
+                              <span className="font-semibold text-gray-700">No students match filter criteria</span>
                               <span className="text-[11px] text-gray-400">
-                                {searchStudentQuery ? 'No students match your search criteria.' : 'Click "Enroll New Student" above to register your first student.'}
+                                {searchStudentQuery ? 'Try adjusting your search terms.' : 'Click "Enroll New Student" above to onboard your students.'}
                               </span>
                             </div>
                           </td>
@@ -880,15 +1257,59 @@ export default function AdminPortalPage() {
                           const userSessions = sessions.filter((s) => s.user_id === st.id);
                           const totalMins = userSessions.reduce((a, b) => a + (b.total_minutes || 0), 0);
                           const hours = (totalMins / 60).toFixed(1);
+                          const status = st.status || 'active';
+                          const renewalDay = st.renewal_day || 1;
 
                           return (
                             <tr key={st.id} className="hover:bg-gray-50/80 transition-colors">
-                              <td className="py-3 px-3 font-bold text-gray-900">{st.full_name}</td>
-                              <td className="py-3 px-3 font-mono text-gray-600">{st.email}</td>
-                              <td className="py-3 px-3">{st.phone || 'N/A'}</td>
-                              <td className="py-3 px-3 font-semibold">{userSessions.length} sessions</td>
-                              <td className="py-3 px-3 font-bold text-emerald-700">{hours} hrs</td>
-                              <td className="py-3 px-3 text-right">
+                              <td className="py-3.5 px-3">
+                                <div className="font-bold text-gray-900 text-sm">{st.full_name}</div>
+                                {st.admission_date && (
+                                  <div className="text-[10px] text-gray-400">
+                                    Enrolled: {st.admission_date}
+                                  </div>
+                                )}
+                                {st.notes && (
+                                  <div className="text-[10px] text-gray-500 italic mt-0.5 line-clamp-1 max-w-[200px]">
+                                    Note: {st.notes}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-3">
+                                <div className="font-mono text-gray-700 text-xs">{st.email}</div>
+                                <div className="text-[10px] text-gray-400 mt-0.5">{st.phone || 'No phone'}</div>
+                              </td>
+                              <td className="py-3.5 px-3">
+                                <div className="font-extrabold text-gray-900">₹{st.monthly_fee ?? 800}/mo</div>
+                                <div className="text-[10px] text-emerald-800 font-semibold mt-0.5 flex items-center gap-1">
+                                  <Calendar className="w-2.5 h-2.5" />
+                                  Renews on day {renewalDay}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-3">
+                                <div className="flex items-center gap-2">
+                                  <select
+                                    value={status}
+                                    onChange={(e) => handleToggleStudentStatus(st.id, e.target.value as StudentStatus)}
+                                    className={`text-[11px] font-bold py-1 px-2 rounded-lg border focus:outline-none transition cursor-pointer ${
+                                      status === 'active'
+                                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                        : status === 'disabled'
+                                        ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                        : 'bg-rose-50 text-rose-800 border-rose-300'
+                                    }`}
+                                  >
+                                    <option value="active">Active (Permitted)</option>
+                                    <option value="disabled">Disabled (Suspended)</option>
+                                    <option value="closed">Closed (Left)</option>
+                                  </select>
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-3">
+                                <div className="font-bold text-emerald-800">{hours} hrs</div>
+                                <div className="text-[10px] text-gray-400">{userSessions.length} total sessions</div>
+                              </td>
+                              <td className="py-3.5 px-3 text-right space-x-1.5 whitespace-nowrap">
                                 <Button
                                   variant="outline"
                                   size="sm"
@@ -896,9 +1317,30 @@ export default function AdminPortalPage() {
                                     setSelectedStudent(st);
                                     setIsStudentHistoryOpen(true);
                                   }}
-                                  className="text-xs gap-1"
+                                  className="text-xs cursor-pointer"
+                                  title="View complete check-in history"
                                 >
-                                  View Log ({userSessions.length})
+                                  History
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleOpenEditStudent(st)}
+                                  className="text-xs gap-1 cursor-pointer"
+                                  title="Edit student profile, fee, or renewal date"
+                                >
+                                  <Edit2 className="w-3 h-3 text-blue-600" />
+                                  Edit
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleOpenDeleteStudent(st)}
+                                  className="text-xs gap-1 border-rose-200 text-rose-700 hover:bg-rose-50 hover:border-rose-300 cursor-pointer"
+                                  title="Delete student record"
+                                >
+                                  <Trash2 className="w-3 h-3 text-rose-600" />
+                                  Delete
                                 </Button>
                               </td>
                             </tr>
@@ -1189,7 +1631,7 @@ export default function AdminPortalPage() {
           isOpen={isAddStudentOpen}
           onClose={() => setIsAddStudentOpen(false)}
           title="Enroll New Student"
-          description="Register a new student, assign their seat fee, and generate their initial billing record."
+          description="Register a new student, assign their monthly fee, and set up their renewal date."
         >
           <form onSubmit={handleEnrollStudentSubmit} className="space-y-4">
             <div>
@@ -1230,7 +1672,7 @@ export default function AdminPortalPage() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="text-xs font-semibold text-gray-700 block mb-1">
                   Monthly Fee (₹)
@@ -1245,7 +1687,7 @@ export default function AdminPortalPage() {
 
               <div>
                 <label className="text-xs font-semibold text-gray-700 block mb-1">
-                  Initial Due Date
+                  First Due Date
                 </label>
                 <Input
                   type="date"
@@ -1253,17 +1695,42 @@ export default function AdminPortalPage() {
                   onChange={(e) => setNewStudentDueDate(e.target.value)}
                 />
               </div>
+
+              <div>
+                <label className="text-xs font-semibold text-gray-700 block mb-1">
+                  Renewal Day (1-31)
+                </label>
+                <Input
+                  type="number"
+                  min="1"
+                  max="31"
+                  placeholder="e.g. 15"
+                  value={newStudentRenewalDay}
+                  onChange={(e) => setNewStudentRenewalDay(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-gray-700 block mb-1">
+                Admission Notes / Remarks (Optional)
+              </label>
+              <Textarea
+                placeholder="e.g. Preparing for UPSC, preferred seat near power outlet"
+                value={newStudentNotes}
+                onChange={(e) => setNewStudentNotes(e.target.value)}
+              />
             </div>
 
             <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-lg text-[11px] text-blue-900 leading-relaxed">
-              Enrolling the student grants them access to scan library desk QRs and creates their monthly fee card.
+              Enrolling the student grants them immediate access to scan desk QRs and generates their monthly billing card.
             </div>
 
             <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
               <Button variant="ghost" size="sm" type="button" onClick={() => setIsAddStudentOpen(false)}>
                 Cancel
               </Button>
-              <Button variant="primary" size="sm" type="submit" disabled={isSubmittingStudent} className="cursor-pointer">
+              <Button variant="primary" size="sm" type="submit" disabled={isSubmittingStudent} className="cursor-pointer font-bold">
                 {isSubmittingStudent ? 'Enrolling...' : 'Complete Enrollment'}
               </Button>
             </div>
@@ -1320,6 +1787,184 @@ export default function AdminPortalPage() {
             </div>
           </form>
         </Modal>
+
+        {/* MODAL 6: EDIT STUDENT DETAILS */}
+        {editingStudent && (
+          <Modal
+            isOpen={isEditStudentOpen}
+            onClose={() => setIsEditStudentOpen(false)}
+            title={`Edit Student: ${editingStudent.full_name}`}
+            description="Update student contact info, monthly fee, renewal date, or enable/disable account."
+          >
+            <form onSubmit={handleEditStudentSubmit} className="space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-gray-700 block mb-1">
+                  Full Name *
+                </label>
+                <Input
+                  type="text"
+                  value={editForm.full_name}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, full_name: e.target.value }))}
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 block mb-1">
+                    Email Address *
+                  </label>
+                  <Input
+                    type="email"
+                    value={editForm.email}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, email: e.target.value }))}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 block mb-1">
+                    Phone Number (WhatsApp)
+                  </label>
+                  <Input
+                    type="tel"
+                    value={editForm.phone}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, phone: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 block mb-1">
+                    Monthly Fee (₹)
+                  </label>
+                  <Input
+                    type="number"
+                    value={editForm.monthly_fee}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, monthly_fee: e.target.value }))}
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 block mb-1">
+                    Renewal Day (1-31)
+                  </label>
+                  <Input
+                    type="number"
+                    min="1"
+                    max="31"
+                    value={editForm.renewal_day}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, renewal_day: e.target.value }))}
+                    required
+                  />
+                </div>
+
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="text-xs font-semibold text-gray-700 block mb-1">
+                    Account Status
+                  </label>
+                  <select
+                    value={editForm.status}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, status: e.target.value as StudentStatus }))}
+                    className="flex h-10 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    <option value="active">Active (Permitted)</option>
+                    <option value="disabled">Disabled (Suspended)</option>
+                    <option value="closed">Closed (Left)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 block mb-1">
+                    Admission Date
+                  </label>
+                  <Input
+                    type="date"
+                    value={editForm.admission_date}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, admission_date: e.target.value }))}
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 block mb-1">
+                    Current / Next Due Date
+                  </label>
+                  <Input
+                    type="date"
+                    value={editForm.due_date}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, due_date: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-gray-700 block mb-1">
+                  Admin Notes / Remarks
+                </label>
+                <Textarea
+                  placeholder="e.g. Locker assigned #12, morning shift, fee concession"
+                  value={editForm.notes}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, notes: e.target.value }))}
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+                <Button variant="ghost" size="sm" type="button" onClick={() => setIsEditStudentOpen(false)}>
+                  Cancel
+                </Button>
+                <Button variant="primary" size="sm" type="submit" disabled={isSubmittingEdit} className="cursor-pointer font-bold">
+                  {isSubmittingEdit ? 'Saving Changes...' : 'Save Student Changes'}
+                </Button>
+              </div>
+            </form>
+          </Modal>
+        )}
+
+        {/* MODAL 7: DELETE STUDENT CONFIRMATION */}
+        {deletingStudent && (
+          <Modal
+            isOpen={isDeleteStudentOpen}
+            onClose={() => setIsDeleteStudentOpen(false)}
+            title="Delete Student Record"
+            description="Are you sure you want to permanently delete this student?"
+          >
+            <div className="space-y-4">
+              <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                <div className="text-xs text-rose-900 leading-relaxed">
+                  <div className="font-bold text-sm text-rose-950 mb-1">
+                    Permanently Delete {deletingStudent.full_name}?
+                  </div>
+                  This will immediately vacate any study desk held by this student, purge their attendance sessions, and remove their fee records. This action cannot be undone.
+                </div>
+              </div>
+
+              <div className="p-3 bg-gray-50 border border-gray-200 rounded-xl text-xs space-y-1">
+                <div><span className="text-gray-500 font-semibold">Student Name:</span> <span className="font-bold text-gray-900">{deletingStudent.full_name}</span></div>
+                <div><span className="text-gray-500 font-semibold">Email:</span> <span className="font-mono text-gray-700">{deletingStudent.email}</span></div>
+                <div><span className="text-gray-500 font-semibold">Monthly Fee:</span> <span className="font-bold text-gray-900">₹{deletingStudent.monthly_fee ?? 800}</span></div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+                <Button variant="ghost" size="sm" onClick={() => setIsDeleteStudentOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={handleDeleteStudentSubmit}
+                  disabled={isSubmittingDelete}
+                  className="cursor-pointer font-bold"
+                >
+                  {isSubmittingDelete ? 'Deleting...' : 'Yes, Delete Student'}
+                </Button>
+              </div>
+            </div>
+          </Modal>
+        )}
       </div>
     </div>
   );
