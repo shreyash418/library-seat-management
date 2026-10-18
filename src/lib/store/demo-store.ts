@@ -766,5 +766,144 @@ export function getDemoStore() {
         saveStoredData(data);
       }
     },
+
+    // 7. Student Onboarding (Admin or Self-Registration)
+    enrollStudent(payload: {
+      full_name: string;
+      email: string;
+      phone?: string;
+      monthly_fee?: number;
+      due_date?: string;
+    }) {
+      const data = getStoredData();
+      const existing = data.profiles.find(
+        (p) => p.email.toLowerCase() === payload.email.toLowerCase()
+      );
+
+      if (existing) {
+        return { success: false, error: 'A student with this email already exists.' };
+      }
+
+      const newId = `student-${Date.now()}`;
+      const feeAmount = payload.monthly_fee || DEFAULT_LIBRARY_SETTINGS.monthly_default_fee;
+      const nowIso = new Date().toISOString();
+
+      const newProfile: Profile = {
+        id: newId,
+        email: payload.email,
+        full_name: payload.full_name,
+        role: 'student',
+        phone: payload.phone || '',
+        monthly_fee: feeAmount,
+        created_at: nowIso,
+      };
+
+      data.profiles.push(newProfile);
+
+      // Create initial fee record for current month
+      const currentMonth = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(new Date());
+      const dueDate = payload.due_date || new Date(Date.now() + 15 * 86400 * 1000).toISOString().split('T')[0];
+
+      const newFee: FeeRecord = {
+        id: `fee-${Date.now()}`,
+        user_id: newId,
+        user_name: payload.full_name,
+        user_email: payload.email,
+        user_phone: payload.phone || '',
+        amount: feeAmount,
+        month_year: currentMonth,
+        due_date: dueDate,
+        status: 'pending',
+        payment_mode: null,
+        transaction_ref: null,
+        receipt_number: null,
+        notes: 'Initial admission fee record',
+        paid_at: null,
+        last_reminder_sent_at: null,
+      };
+
+      data.fees.push(newFee);
+
+      saveStoredData(data);
+      return { success: true, message: 'Student enrolled successfully!', profile: newProfile };
+    },
+
+    // 8. Add New Desk (Admin)
+    addNewSeat(payload: { seat_number: string; zone: string }) {
+      const data = getStoredData();
+      const seatNumFormatted = payload.seat_number.startsWith('Desk')
+        ? payload.seat_number
+        : `Desk ${payload.seat_number}`;
+
+      const nextIdNum = data.seats.length + 1;
+      const newId = `SEAT-${String(nextIdNum).padStart(2, '0')}`;
+      const qrToken = `qr_desk_${nextIdNum}_token_${Math.random().toString(36).substring(2, 8)}`;
+      const nowIso = new Date().toISOString();
+
+      const newSeat: Seat = {
+        id: newId,
+        seat_number: seatNumFormatted,
+        zone: payload.zone || 'Silent Zone (Floor 1)',
+        qr_token: qrToken,
+        status: 'vacant',
+        current_user_id: null,
+        current_user_name: null,
+        current_user_email: null,
+        break_started_at: null,
+        session_started_at: null,
+        updated_at: nowIso,
+      };
+
+      data.seats.push(newSeat);
+      saveStoredData(data);
+      return { success: true, message: `Desk ${newSeat.seat_number} created successfully!`, seat: newSeat };
+    },
+
+    // 9. Email/Password Authentication & Registration
+    loginWithCredentials(email: string, rolePreference?: 'admin' | 'student') {
+      const data = getStoredData();
+      const existing = data.profiles.find((p) => p.email.toLowerCase() === email.toLowerCase());
+
+      if (existing) {
+        if (typeof window !== 'undefined') {
+          localStorage.setItem(CURRENT_USER_KEY, existing.id);
+          notify();
+        }
+        return { success: true, profile: existing };
+      }
+
+      // If user doesn't exist yet, auto-create
+      const isAdmin = rolePreference === 'admin' || email.toLowerCase().includes('admin');
+      const newProfile: Profile = {
+        id: `${isAdmin ? 'admin' : 'student'}-${Date.now()}`,
+        email,
+        full_name: email.split('@')[0].replace('.', ' '),
+        role: isAdmin ? 'admin' : 'student',
+        monthly_fee: isAdmin ? 0 : 800,
+        created_at: new Date().toISOString(),
+      };
+
+      data.profiles.push(newProfile);
+      if (!isAdmin) {
+        const currentMonth = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(new Date());
+        data.fees.push({
+          id: `fee-${Date.now()}`,
+          user_id: newProfile.id,
+          user_name: newProfile.full_name,
+          user_email: newProfile.email,
+          amount: 800,
+          month_year: currentMonth,
+          due_date: new Date(Date.now() + 15 * 86400 * 1000).toISOString().split('T')[0],
+          status: 'pending',
+        });
+      }
+
+      saveStoredData(data);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(CURRENT_USER_KEY, newProfile.id);
+        notify();
+      }
+      return { success: true, profile: newProfile };
+    },
   };
 }

@@ -22,6 +22,8 @@ import {
   DollarSign,
   Clock,
   Sparkles,
+  UserPlus,
+  PlusCircle,
 } from 'lucide-react';
 import { getDemoStore, subscribeToStore, DEFAULT_LIBRARY_SETTINGS } from '@/lib/store/demo-store';
 import { Seat, Profile, AttendanceSession, FeeRecord, PaymentMode } from '@/lib/types';
@@ -63,9 +65,67 @@ export default function AdminPortalPage() {
   const [searchFeeQuery, setSearchFeeQuery] = useState('');
   const [searchStudentQuery, setSearchStudentQuery] = useState('');
 
+  // Add Student modal state
+  const [isAddStudentOpen, setIsAddStudentOpen] = useState(false);
+  const [newStudentName, setNewStudentName] = useState('');
+  const [newStudentEmail, setNewStudentEmail] = useState('');
+  const [newStudentPhone, setNewStudentPhone] = useState('');
+  const [newStudentFee, setNewStudentFee] = useState('800');
+  const [newStudentDueDate, setNewStudentDueDate] = useState('');
+
+  // Add Desk modal state
+  const [isAddDeskOpen, setIsAddDeskOpen] = useState(false);
+  const [newDeskNumber, setNewDeskNumber] = useState('');
+  const [newDeskZone, setNewDeskZone] = useState('Silent Zone (Floor 1)');
+
   const showToast = (text: string, type: 'success' | 'info' | 'error' = 'success') => {
     setToastMessage({ text, type });
     setTimeout(() => setToastMessage(null), 5000);
+  };
+
+  const handleEnrollStudentSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newStudentName || !newStudentEmail) return;
+
+    const store = getDemoStore();
+    const res = store.enrollStudent({
+      full_name: newStudentName,
+      email: newStudentEmail,
+      phone: newStudentPhone,
+      monthly_fee: Number(newStudentFee) || 800,
+      due_date: newStudentDueDate || undefined,
+    });
+
+    if (res.success) {
+      showToast(`Student ${newStudentName} enrolled successfully with fee record!`);
+      setIsAddStudentOpen(false);
+      setNewStudentName('');
+      setNewStudentEmail('');
+      setNewStudentPhone('');
+      setNewStudentFee('800');
+      setNewStudentDueDate('');
+    } else {
+      showToast(res.error || 'Failed to enroll student', 'error');
+    }
+  };
+
+  const handleAddDeskSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDeskNumber) return;
+
+    const store = getDemoStore();
+    const res = store.addNewSeat({
+      seat_number: newDeskNumber,
+      zone: newDeskZone,
+    });
+
+    if (res.success) {
+      showToast(`${res.seat?.seat_number} added! QR code and sticker ready.`);
+      setIsAddDeskOpen(false);
+      setNewDeskNumber('');
+    } else {
+      showToast('Failed to create desk', 'error');
+    }
   };
 
   useEffect(() => {
@@ -359,11 +419,22 @@ export default function AdminPortalPage() {
                     Click any desk to inspect occupant details, print QR sticker, or manually override status.
                   </CardDescription>
                 </div>
-                <div className="flex items-center gap-2 text-xs font-medium text-gray-500">
-                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500" /> Vacant
-                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-rose-500 ml-2" /> Occupied
-                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-amber-500 ml-2" /> Break
-                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-gray-400 ml-2" /> Maintenance
+                <div className="flex items-center gap-3">
+                  <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-gray-500">
+                    <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500" /> Vacant
+                    <span className="inline-block w-2.5 h-2.5 rounded-full bg-rose-500 ml-2" /> Occupied
+                    <span className="inline-block w-2.5 h-2.5 rounded-full bg-amber-500 ml-2" /> Break
+                    <span className="inline-block w-2.5 h-2.5 rounded-full bg-gray-400 ml-2" /> Maintenance
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsAddDeskOpen(true)}
+                    className="gap-1.5 border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 text-xs cursor-pointer"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5 text-emerald-600" />
+                    Add Desk
+                  </Button>
                 </div>
               </CardHeader>
               <CardContent>
@@ -578,14 +649,25 @@ export default function AdminPortalPage() {
                   </CardDescription>
                 </div>
 
-                <div className="relative w-full sm:w-64">
-                  <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-3" />
-                  <Input
-                    placeholder="Search by student name or email..."
-                    value={searchStudentQuery}
-                    onChange={(e) => setSearchStudentQuery(e.target.value)}
-                    className="pl-8 text-xs"
-                  />
+                <div className="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto">
+                  <div className="relative w-full sm:w-64">
+                    <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-3" />
+                    <Input
+                      placeholder="Search by student name or email..."
+                      value={searchStudentQuery}
+                      onChange={(e) => setSearchStudentQuery(e.target.value)}
+                      className="pl-8 text-xs"
+                    />
+                  </div>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setIsAddStudentOpen(true)}
+                    className="gap-1.5 whitespace-nowrap text-xs w-full sm:w-auto font-bold shadow-xs cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    Enroll New Student
+                  </Button>
                 </div>
               </CardHeader>
               <CardContent>
@@ -898,6 +980,143 @@ export default function AdminPortalPage() {
             </div>
           </Modal>
         )}
+
+        {/* MODAL 4: ENROLL NEW STUDENT */}
+        <Modal
+          isOpen={isAddStudentOpen}
+          onClose={() => setIsAddStudentOpen(false)}
+          title="Enroll New Student"
+          description="Register a new student, assign their seat fee, and generate their initial billing record."
+        >
+          <form onSubmit={handleEnrollStudentSubmit} className="space-y-4">
+            <div>
+              <label className="text-xs font-semibold text-gray-700 block mb-1">
+                Student Full Name *
+              </label>
+              <Input
+                type="text"
+                placeholder="e.g. Arjun Kapoor"
+                value={newStudentName}
+                onChange={(e) => setNewStudentName(e.target.value)}
+                required
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-gray-700 block mb-1">
+                Student Email *
+              </label>
+              <Input
+                type="email"
+                placeholder="arjun@example.com"
+                value={newStudentEmail}
+                onChange={(e) => setNewStudentEmail(e.target.value)}
+                required
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-gray-700 block mb-1">
+                Phone Number (WhatsApp for Fee Reminders)
+              </label>
+              <Input
+                type="tel"
+                placeholder="+91 98765 43210"
+                value={newStudentPhone}
+                onChange={(e) => setNewStudentPhone(e.target.value)}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-semibold text-gray-700 block mb-1">
+                  Monthly Fee (₹)
+                </label>
+                <Input
+                  type="number"
+                  placeholder="800"
+                  value={newStudentFee}
+                  onChange={(e) => setNewStudentFee(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-gray-700 block mb-1">
+                  Initial Due Date
+                </label>
+                <Input
+                  type="date"
+                  value={newStudentDueDate}
+                  onChange={(e) => setNewStudentDueDate(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-lg text-[11px] text-blue-900 leading-relaxed">
+              Enrolling the student grants them access to scan library desk QRs and creates their monthly fee card.
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              <Button variant="ghost" size="sm" type="button" onClick={() => setIsAddStudentOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="primary" size="sm" type="submit">
+                Complete Enrollment
+              </Button>
+            </div>
+          </form>
+        </Modal>
+
+        {/* MODAL 5: ADD NEW DESK */}
+        <Modal
+          isOpen={isAddDeskOpen}
+          onClose={() => setIsAddDeskOpen(false)}
+          title="Add New Study Desk"
+          description="Create a new desk slot and generate its cryptographic QR code sticker."
+        >
+          <form onSubmit={handleAddDeskSubmit} className="space-y-4">
+            <div>
+              <label className="text-xs font-semibold text-gray-700 block mb-1">
+                Desk Label / Number *
+              </label>
+              <Input
+                type="text"
+                placeholder="e.g. Desk 17 or D-17"
+                value={newDeskNumber}
+                onChange={(e) => setNewDeskNumber(e.target.value)}
+                required
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-gray-700 block mb-1">
+                Library Floor / Zone
+              </label>
+              <select
+                value={newDeskZone}
+                onChange={(e) => setNewDeskZone(e.target.value)}
+                className="flex h-10 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              >
+                <option value="Silent Zone (Floor 1)">Silent Zone (Floor 1)</option>
+                <option value="Discussion & Laptop Zone (Floor 2)">Discussion &amp; Laptop Zone (Floor 2)</option>
+                <option value="Reserved Cubicles (Floor 3)">Reserved Cubicles (Floor 3)</option>
+              </select>
+            </div>
+
+            <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] text-emerald-900 leading-relaxed">
+              Creating this desk automatically generates its unique QR token and makes it available on the live map and in the Printable QR Stickers tab.
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              <Button variant="ghost" size="sm" type="button" onClick={() => setIsAddDeskOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="primary" size="sm" type="submit">
+                Create Desk &amp; QR
+              </Button>
+            </div>
+          </form>
+        </Modal>
       </div>
     </div>
   );
