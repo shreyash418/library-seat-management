@@ -17,6 +17,7 @@ import {
   Smartphone,
   ExternalLink,
   Shield,
+  User,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { getDemoStore, subscribeToStore, DEFAULT_LIBRARY_SETTINGS } from '@/lib/store/demo-store';
@@ -107,19 +108,25 @@ export default function StudentDashboardPage() {
       setCurrentUser(user);
       setSeats(data.seats);
 
-      // User sessions
-      const userSessions = data.sessions.filter((s) => s.user_id === user.id);
-      setSessions(userSessions);
+      if (user) {
+        // User sessions
+        const userSessions = data.sessions.filter((s) => s.user_id === user.id);
+        setSessions(userSessions);
 
-      // User fee
-      const fee = data.fees.find((f) => f.user_id === user.id);
-      setFeeRecord(fee || null);
+        // User fee
+        const fee = data.fees.find((f) => f.user_id === user.id);
+        setFeeRecord(fee || null);
 
-      // Active seat
-      const curSeat = data.seats.find(
-        (s) => s.current_user_id === user.id && (s.status === 'occupied' || s.status === 'break')
-      );
-      setActiveSeat(curSeat || null);
+        // Active seat
+        const curSeat = data.seats.find(
+          (s) => s.current_user_id === user.id && (s.status === 'occupied' || s.status === 'break')
+        );
+        setActiveSeat(curSeat || null);
+      } else {
+        setSessions([]);
+        setFeeRecord(null);
+        setActiveSeat(null);
+      }
     };
 
     sync();
@@ -128,15 +135,15 @@ export default function StudentDashboardPage() {
   }, []);
 
   // Compute Occupancy
-  const totalSeats = seats.length || 16;
+  const totalSeats = seats.length;
   const occupiedCount = seats.filter((s) => s.status === 'occupied' || s.status === 'break').length;
   const vacantCount = seats.filter((s) => s.status === 'vacant').length;
-  const occupancyPercent = Math.round((occupiedCount / (totalSeats || 1)) * 100);
+  const occupancyPercent = totalSeats > 0 ? Math.round((occupiedCount / totalSeats) * 100) : 0;
 
   // Compute Study Stats
   const totalMinutesStudied = sessions.reduce((acc, s) => acc + (s.total_minutes || 0), 0);
   const totalHours = (totalMinutesStudied / 60).toFixed(1);
-  const streakDays = Math.min(7, Math.max(1, sessions.length + 1));
+  const streakDays = sessions.length > 0 ? Math.min(7, Math.max(1, sessions.length)) : 0;
 
   // UPI payment link
   const feeAmount = feeRecord?.amount || DEFAULT_LIBRARY_SETTINGS.monthly_default_fee;
@@ -146,6 +153,39 @@ export default function StudentDashboardPage() {
   const upiPayLink = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
     upiName
   )}&am=${feeAmount}&tn=${encodeURIComponent(`QuietStudy Fee - ${studentName}`)}`;
+
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen bg-gray-50/60 pb-16 pt-12">
+        <div className="max-w-md mx-auto px-4 text-center space-y-6">
+          <div className="p-8 bg-white border border-gray-200 rounded-3xl shadow-sm space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto shadow-inner">
+              <User className="w-7 h-7" />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-gray-900">Student Portal Sign In</h2>
+              <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+                Sign in with your student account to check your attendance history, view active desk sessions, and track monthly fees.
+              </p>
+            </div>
+            <div className="pt-2 flex flex-col gap-2">
+              <Link href="/auth/login" className="w-full">
+                <Button variant="primary" className="w-full gap-2 font-bold shadow-md shadow-emerald-600/20">
+                  Sign In to Dashboard
+                  <ArrowRight className="w-4 h-4" />
+                </Button>
+              </Link>
+              <Link href="/" className="w-full">
+                <Button variant="ghost" size="sm" className="w-full text-xs text-gray-500 hover:text-gray-900">
+                  &larr; View Live Seat Map
+                </Button>
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50/60 pb-16 pt-8">

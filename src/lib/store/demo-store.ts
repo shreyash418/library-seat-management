@@ -11,403 +11,17 @@ export const DEFAULT_LIBRARY_SETTINGS: LibrarySettings = {
   address: 'Central Library Hall, 2nd Floor, Campus Complex',
 };
 
-export const INITIAL_PROFILES: Profile[] = [
-  {
-    id: 'admin-01',
-    email: 'admin@quietstudy.com',
-    full_name: 'Dr. Sunita Rao (Admin)',
-    role: 'admin',
-    phone: '+91 98765 43210',
-    monthly_fee: 0,
-    created_at: '2026-01-01T00:00:00Z',
-  },
-  {
-    id: 'student-01',
-    email: 'rohan.sharma@example.com',
-    full_name: 'Rohan Sharma',
-    role: 'student',
-    phone: '+91 98111 22334',
-    monthly_fee: 800,
-    created_at: '2026-08-10T00:00:00Z',
-  },
-  {
-    id: 'student-02',
-    email: 'priya.patel@example.com',
-    full_name: 'Priya Patel',
-    role: 'student',
-    phone: '+91 98222 33445',
-    monthly_fee: 800,
-    created_at: '2026-08-12T00:00:00Z',
-  },
-  {
-    id: 'student-03',
-    email: 'aman.verma@example.com',
-    full_name: 'Aman Verma',
-    role: 'student',
-    phone: '+91 98333 44556',
-    monthly_fee: 800,
-    created_at: '2026-09-01T00:00:00Z',
-  },
-  {
-    id: 'student-04',
-    email: 'neha.gupta@example.com',
-    full_name: 'Neha Gupta',
-    role: 'student',
-    phone: '+91 98444 55667',
-    monthly_fee: 800,
-    created_at: '2026-09-15T00:00:00Z',
-  },
-];
+export const INITIAL_PROFILES: Profile[] = [];
 
-export const INITIAL_SEATS: Seat[] = [
-  {
-    id: 'SEAT-01',
-    seat_number: 'Desk 01',
-    zone: 'Silent Zone (Floor 1)',
-    qr_token: 'qr_desk_01_token_77a1',
-    status: 'occupied',
-    current_user_id: 'student-02',
-    current_user_name: 'Priya Patel',
-    current_user_email: 'priya.patel@example.com',
-    session_started_at: new Date(Date.now() - 75 * 60 * 1000).toISOString(),
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-02',
-    seat_number: 'Desk 02',
-    zone: 'Silent Zone (Floor 1)',
-    qr_token: 'qr_desk_02_token_88b2',
-    status: 'break',
-    current_user_id: 'student-03',
-    current_user_name: 'Aman Verma',
-    current_user_email: 'aman.verma@example.com',
-    session_started_at: new Date(Date.now() - 90 * 60 * 1000).toISOString(),
-    break_started_at: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-03',
-    seat_number: 'Desk 03',
-    zone: 'Silent Zone (Floor 1)',
-    qr_token: 'qr_desk_03_token_99c3',
-    status: 'vacant',
-    current_user_id: null,
-    current_user_name: null,
-    current_user_email: null,
-    session_started_at: null,
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-04',
-    seat_number: 'Desk 04',
-    zone: 'Silent Zone (Floor 1)',
-    qr_token: 'qr_desk_04_token_11d4',
-    status: 'vacant',
-    current_user_id: null,
-    current_user_name: null,
-    current_user_email: null,
-    session_started_at: null,
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-05',
-    seat_number: 'Desk 05',
-    zone: 'Silent Zone (Floor 1)',
-    qr_token: 'qr_desk_05_token_22e5',
-    status: 'vacant',
-    current_user_id: null,
-    current_user_name: null,
-    current_user_email: null,
-    session_started_at: null,
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-06',
-    seat_number: 'Desk 06',
-    zone: 'Silent Zone (Floor 1)',
-    qr_token: 'qr_desk_06_token_33f6',
-    status: 'vacant',
-    current_user_id: null,
-    current_user_name: null,
-    current_user_email: null,
-    session_started_at: null,
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-07',
-    seat_number: 'Desk 07',
-    zone: 'Silent Zone (Floor 1)',
-    qr_token: 'qr_desk_07_token_44g7',
-    status: 'vacant',
-    current_user_id: null,
-    current_user_name: null,
-    current_user_email: null,
-    session_started_at: null,
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-08',
-    seat_number: 'Desk 08',
-    zone: 'Silent Zone (Floor 1)',
-    qr_token: 'qr_desk_08_token_55h8',
-    status: 'vacant',
-    current_user_id: null,
-    current_user_name: null,
-    current_user_email: null,
-    session_started_at: null,
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-09',
-    seat_number: 'Desk 09',
-    zone: 'Discussion & Laptop Zone (Floor 2)',
-    qr_token: 'qr_desk_09_token_66i9',
-    status: 'occupied',
-    current_user_id: 'student-04',
-    current_user_name: 'Neha Gupta',
-    current_user_email: 'neha.gupta@example.com',
-    session_started_at: new Date(Date.now() - 40 * 60 * 1000).toISOString(),
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-10',
-    seat_number: 'Desk 10',
-    zone: 'Discussion & Laptop Zone (Floor 2)',
-    qr_token: 'qr_desk_10_token_77j0',
-    status: 'vacant',
-    current_user_id: null,
-    current_user_name: null,
-    current_user_email: null,
-    session_started_at: null,
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-11',
-    seat_number: 'Desk 11',
-    zone: 'Discussion & Laptop Zone (Floor 2)',
-    qr_token: 'qr_desk_11_token_88k1',
-    status: 'vacant',
-    current_user_id: null,
-    current_user_name: null,
-    current_user_email: null,
-    session_started_at: null,
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-12',
-    seat_number: 'Desk 12',
-    zone: 'Discussion & Laptop Zone (Floor 2)',
-    qr_token: 'qr_desk_12_token_99l2',
-    status: 'vacant',
-    current_user_id: null,
-    current_user_name: null,
-    current_user_email: null,
-    session_started_at: null,
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-13',
-    seat_number: 'Desk 13',
-    zone: 'Discussion & Laptop Zone (Floor 2)',
-    qr_token: 'qr_desk_13_token_00m3',
-    status: 'vacant',
-    current_user_id: null,
-    current_user_name: null,
-    current_user_email: null,
-    session_started_at: null,
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-14',
-    seat_number: 'Desk 14',
-    zone: 'Discussion & Laptop Zone (Floor 2)',
-    qr_token: 'qr_desk_14_token_11n4',
-    status: 'vacant',
-    current_user_id: null,
-    current_user_name: null,
-    current_user_email: null,
-    session_started_at: null,
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-15',
-    seat_number: 'Desk 15',
-    zone: 'Discussion & Laptop Zone (Floor 2)',
-    qr_token: 'qr_desk_15_token_22o5',
-    status: 'vacant',
-    current_user_id: null,
-    current_user_name: null,
-    current_user_email: null,
-    session_started_at: null,
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'SEAT-16',
-    seat_number: 'Desk 16',
-    zone: 'Discussion & Laptop Zone (Floor 2)',
-    qr_token: 'qr_desk_16_token_33p6',
-    status: 'maintenance',
-    current_user_id: null,
-    current_user_name: null,
-    current_user_email: null,
-    session_started_at: null,
-    break_started_at: null,
-    updated_at: new Date().toISOString(),
-  },
-];
+export const INITIAL_SEATS: Seat[] = [];
 
-export const INITIAL_FEES: FeeRecord[] = [
-  {
-    id: 'fee-01',
-    user_id: 'student-01',
-    user_name: 'Rohan Sharma',
-    user_email: 'rohan.sharma@example.com',
-    user_phone: '+91 98111 22334',
-    amount: 800,
-    month_year: 'October 2026',
-    due_date: '2026-10-25',
-    status: 'pending',
-    payment_mode: null,
-    transaction_ref: null,
-    receipt_number: null,
-    notes: null,
-    paid_at: null,
-    last_reminder_sent_at: null,
-  },
-  {
-    id: 'fee-02',
-    user_id: 'student-02',
-    user_name: 'Priya Patel',
-    user_email: 'priya.patel@example.com',
-    user_phone: '+91 98222 33445',
-    amount: 800,
-    month_year: 'October 2026',
-    due_date: '2026-10-05',
-    status: 'paid',
-    payment_mode: 'upi',
-    transaction_ref: 'UPI/62910481920/AXIS',
-    receipt_number: 'RCPT-2026-1002',
-    notes: 'Paid via GPay to library UPI ID',
-    paid_at: '2026-10-04T11:20:00Z',
-    last_reminder_sent_at: null,
-  },
-  {
-    id: 'fee-03',
-    user_id: 'student-03',
-    user_name: 'Aman Verma',
-    user_email: 'aman.verma@example.com',
-    user_phone: '+91 98333 44556',
-    amount: 800,
-    month_year: 'October 2026',
-    due_date: '2026-10-10',
-    status: 'overdue',
-    payment_mode: null,
-    transaction_ref: null,
-    receipt_number: null,
-    notes: 'Reminder requested',
-    paid_at: null,
-    last_reminder_sent_at: '2026-10-12T09:00:00Z',
-  },
-  {
-    id: 'fee-04',
-    user_id: 'student-04',
-    user_name: 'Neha Gupta',
-    user_email: 'neha.gupta@example.com',
-    user_phone: '+91 98444 55667',
-    amount: 800,
-    month_year: 'October 2026',
-    due_date: '2026-10-28',
-    status: 'pending',
-    payment_mode: null,
-    transaction_ref: null,
-    receipt_number: null,
-    notes: null,
-    paid_at: null,
-    last_reminder_sent_at: null,
-  },
-];
+export const INITIAL_FEES: FeeRecord[] = [];
 
-export const INITIAL_SESSIONS: AttendanceSession[] = [
-  {
-    id: 'session-01',
-    seat_id: 'SEAT-01',
-    seat_number: 'Desk 01',
-    user_id: 'student-02',
-    user_name: 'Priya Patel',
-    user_email: 'priya.patel@example.com',
-    check_in: new Date(Date.now() - 75 * 60 * 1000).toISOString(),
-    check_out: null,
-    break_minutes: 0,
-    status: 'active',
-  },
-  {
-    id: 'session-02',
-    seat_id: 'SEAT-02',
-    seat_number: 'Desk 02',
-    user_id: 'student-03',
-    user_name: 'Aman Verma',
-    user_email: 'aman.verma@example.com',
-    check_in: new Date(Date.now() - 90 * 60 * 1000).toISOString(),
-    check_out: null,
-    break_minutes: 12,
-    status: 'break',
-  },
-  {
-    id: 'session-03',
-    seat_id: 'SEAT-09',
-    seat_number: 'Desk 09',
-    user_id: 'student-04',
-    user_name: 'Neha Gupta',
-    user_email: 'neha.gupta@example.com',
-    check_in: new Date(Date.now() - 40 * 60 * 1000).toISOString(),
-    check_out: null,
-    break_minutes: 0,
-    status: 'active',
-  },
-  {
-    id: 'session-04',
-    seat_id: 'SEAT-03',
-    seat_number: 'Desk 03',
-    user_id: 'student-01',
-    user_name: 'Rohan Sharma',
-    user_email: 'rohan.sharma@example.com',
-    check_in: new Date(Date.now() - 300 * 60 * 1000).toISOString(),
-    check_out: new Date(Date.now() - 120 * 60 * 1000).toISOString(),
-    break_minutes: 15,
-    total_minutes: 180,
-    status: 'completed',
-  },
-  {
-    id: 'session-05',
-    seat_id: 'SEAT-05',
-    seat_number: 'Desk 05',
-    user_id: 'student-01',
-    user_name: 'Rohan Sharma',
-    user_email: 'rohan.sharma@example.com',
-    check_in: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
-    check_out: new Date(Date.now() - 20 * 3600 * 1000).toISOString(),
-    break_minutes: 20,
-    total_minutes: 240,
-    status: 'completed',
-  },
-];
+export const INITIAL_SESSIONS: AttendanceSession[] = [];
 
-const STORAGE_KEY = 'quietstudy_lib_data_v1';
-const CURRENT_USER_KEY = 'quietstudy_current_user_v1';
+const STORAGE_KEY = 'quietstudy_lib_data_v3';
+const CURRENT_USER_KEY = 'quietstudy_current_user_v3';
+
 
 interface StorageData {
   seats: Seat[];
@@ -438,6 +52,15 @@ function getStoredData(): StorageData {
       fees: INITIAL_FEES,
       sessions: INITIAL_SESSIONS,
     };
+  }
+
+  // Purge legacy mock storage versions
+  try {
+    localStorage.removeItem('quietstudy_lib_data_v1');
+    localStorage.removeItem('quietstudy_lib_data_v2');
+    localStorage.removeItem('quietstudy_current_user_v1');
+  } catch {
+    // Ignore in non-browser or sandboxed environments
   }
 
   try {
@@ -474,17 +97,22 @@ export function getDemoStore() {
   return {
     getData: getStoredData,
 
-    getCurrentUser(): Profile {
-      if (typeof window === 'undefined') return INITIAL_PROFILES[1]; // Rohan Sharma by default
+    getCurrentUser(): Profile | null {
+      if (typeof window === 'undefined') return null;
       const id = localStorage.getItem(CURRENT_USER_KEY);
+      if (!id) return null;
       const data = getStoredData();
       const found = data.profiles.find((p) => p.id === id);
-      return found || data.profiles[1];
+      return found || null;
     },
 
-    setCurrentUser(user: Profile) {
+    setCurrentUser(user: Profile | null) {
       if (typeof window !== 'undefined') {
-        localStorage.setItem(CURRENT_USER_KEY, user.id);
+        if (user) {
+          localStorage.setItem(CURRENT_USER_KEY, user.id);
+        } else {
+          localStorage.removeItem(CURRENT_USER_KEY);
+        }
         notify();
       }
     },
@@ -492,6 +120,7 @@ export function getDemoStore() {
     resetToDefaults() {
       if (typeof window !== 'undefined') {
         localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(CURRENT_USER_KEY);
         notify();
       }
     },

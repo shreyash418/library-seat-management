@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { getDemoStore, subscribeToStore } from '@/lib/store/demo-store';
 import { Seat, Profile } from '@/lib/types';
+import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert } from '@/components/ui/alert';
@@ -47,7 +48,33 @@ function SeatPageContent({ params }: SeatPageProps) {
   // Sync store state
   useEffect(() => {
     const store = getDemoStore();
-    const sync = () => {
+    const sync = async () => {
+      const supabase = createClient();
+      if (supabase) {
+        try {
+          const { data: { user } } = await supabase.auth.getUser();
+          if (user) {
+            const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
+            if (profile) setCurrentUser(profile);
+          } else {
+            setCurrentUser(store.getCurrentUser());
+          }
+
+          const { data: dbSeats } = await supabase.from('seats').select('*');
+          if (dbSeats && dbSeats.length > 0) {
+            const targetSeat = dbSeats.find(
+              (s: Seat) => s.id.toLowerCase() === seatId.toLowerCase() || s.seat_number.toLowerCase() === seatId.toLowerCase()
+            );
+            if (targetSeat) {
+              setSeat(targetSeat);
+              return;
+            }
+          }
+        } catch (err) {
+          console.warn('Failed to sync seat from Supabase:', err);
+        }
+      }
+
       const data = store.getData();
       const current = store.getCurrentUser();
       setCurrentUser(current);
@@ -91,6 +118,33 @@ function SeatPageContent({ params }: SeatPageProps) {
     setActionLoading(true);
 
     try {
+      const supabase = createClient();
+      if (supabase) {
+        try {
+          const { data } = await supabase.rpc('check_in_seat', {
+            p_seat_id: seat.id,
+            p_user_id: currentUser.id,
+            p_qr_token: token || null,
+          });
+          if (data && data.success) {
+            setSeat((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    status: 'occupied',
+                    current_user_id: currentUser.id,
+                    current_user_name: currentUser.full_name,
+                    current_user_email: currentUser.email,
+                    session_started_at: new Date().toISOString(),
+                  }
+                : null
+            );
+          }
+        } catch (err) {
+          console.warn('RPC check_in_seat error, falling back:', err);
+        }
+      }
+
       const store = getDemoStore();
       const res = store.checkInSeat(seat.id, currentUser.id, token || undefined);
 
@@ -136,30 +190,76 @@ function SeatPageContent({ params }: SeatPageProps) {
   };
 
   // Step Out / Break
-  const handleStepOut = () => {
+  const handleStepOut = async () => {
     if (!seat || !currentUser) return;
     setActionLoading(true);
-    const store = getDemoStore();
-    store.stepOutSeat(seat.id, currentUser.id);
-    setActionLoading(false);
+    try {
+      const supabase = createClient();
+      if (supabase) {
+        try {
+          await supabase.rpc('step_out_seat', {
+            p_seat_id: seat.id,
+            p_user_id: currentUser.id,
+          });
+        } catch (err) {
+          console.warn('RPC step_out_seat error:', err);
+        }
+      }
+      const store = getDemoStore();
+      store.stepOutSeat(seat.id, currentUser.id);
+      setSeat((prev) => prev ? { ...prev, status: 'break', break_started_at: new Date().toISOString() } : null);
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   // Resume Session
-  const handleResume = () => {
+  const handleResume = async () => {
     if (!seat || !currentUser) return;
     setActionLoading(true);
-    const store = getDemoStore();
-    store.resumeSeat(seat.id, currentUser.id);
-    setActionLoading(false);
+    try {
+      const supabase = createClient();
+      if (supabase) {
+        try {
+          await supabase.rpc('resume_seat', {
+            p_seat_id: seat.id,
+            p_user_id: currentUser.id,
+          });
+        } catch (err) {
+          console.warn('RPC resume_seat error:', err);
+        }
+      }
+      const store = getDemoStore();
+      store.resumeSeat(seat.id, currentUser.id);
+      setSeat((prev) => prev ? { ...prev, status: 'occupied', break_started_at: null } : null);
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   // Check Out
-  const handleCheckOut = () => {
+  const handleCheckOut = async () => {
     if (!seat || !currentUser) return;
     setActionLoading(true);
-    const store = getDemoStore();
-    store.checkOutSeat(seat.id, currentUser.id, currentUser.role === 'admin');
-    setActionLoading(false);
+    try {
+      const supabase = createClient();
+      if (supabase) {
+        try {
+          await supabase.rpc('check_out_seat', {
+            p_seat_id: seat.id,
+            p_user_id: currentUser.id,
+            p_is_admin: currentUser.role === 'admin',
+          });
+        } catch (err) {
+          console.warn('RPC check_out_seat error:', err);
+        }
+      }
+      const store = getDemoStore();
+      store.checkOutSeat(seat.id, currentUser.id, currentUser.role === 'admin');
+      setSeat((prev) => prev ? { ...prev, status: 'vacant', current_user_id: null, current_user_name: null, current_user_email: null, session_started_at: null, break_started_at: null } : null);
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   if (!seat) {
@@ -280,27 +380,52 @@ function SeatPageContent({ params }: SeatPageProps) {
                   </p>
                 </div>
 
-                {/* User Info confirmation */}
-                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 text-left flex items-center justify-between text-xs">
-                  <div>
-                    <span className="text-gray-500 block text-[11px]">Checking in as:</span>
-                    <span className="font-bold text-gray-900">{currentUser?.full_name}</span>
-                    <span className="text-gray-500 text-[10px] block">{currentUser?.email}</span>
-                  </div>
-                  <Badge variant="outline" className="text-[10px] bg-white">
-                    {currentUser?.role?.toUpperCase()}
-                  </Badge>
-                </div>
+                {/* User Info confirmation or Sign In prompt */}
+                {currentUser ? (
+                  <>
+                    <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 text-left flex items-center justify-between text-xs">
+                      <div>
+                        <span className="text-gray-500 block text-[11px]">Checking in as:</span>
+                        <span className="font-bold text-gray-900">{currentUser.full_name}</span>
+                        <span className="text-gray-500 text-[10px] block">{currentUser.email}</span>
+                      </div>
+                      <Badge variant="outline" className="text-[10px] bg-white">
+                        {currentUser.role?.toUpperCase()}
+                      </Badge>
+                    </div>
 
-                <Button
-                  variant="primary"
-                  size="lg"
-                  onClick={handleCheckIn}
-                  disabled={actionLoading}
-                  className="w-full text-base py-3 shadow-lg shadow-emerald-600/25 font-bold"
-                >
-                  {actionLoading ? 'Allocating Seat...' : 'Check In to ' + seat.seat_number}
-                </Button>
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      onClick={handleCheckIn}
+                      disabled={actionLoading}
+                      className="w-full text-base py-3 shadow-lg shadow-emerald-600/25 font-bold cursor-pointer"
+                    >
+                      {actionLoading ? 'Allocating Seat...' : 'Check In to ' + seat.seat_number}
+                    </Button>
+                  </>
+                ) : (
+                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 text-left space-y-2">
+                    <div className="font-bold text-sm text-amber-950 flex items-center gap-1.5">
+                      <UserCheck className="w-4 h-4 text-amber-700" />
+                      Sign In Required to Occupy Desk
+                    </div>
+                    <p className="text-[11px] text-amber-800 leading-relaxed">
+                      Please sign in with your student Google account or email to claim this desk and record your attendance session.
+                    </p>
+                    <div className="pt-2">
+                      <Link
+                        href={`/auth/login?redirect=${encodeURIComponent(`/seat/${seat.id}?token=${token || ''}`)}`}
+                        className="block"
+                      >
+                        <Button variant="primary" size="lg" className="w-full gap-2 font-bold shadow-md shadow-emerald-600/20">
+                          Sign In to Check In
+                          <ArrowLeft className="w-4 h-4 rotate-180" />
+                        </Button>
+                      </Link>
+                    </div>
+                  </div>
+                )}
 
                 {emailStatus && (
                   <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-900 flex items-center justify-center gap-1.5 animate-in fade-in">

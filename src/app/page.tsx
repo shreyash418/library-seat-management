@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { getDemoStore, subscribeToStore } from '@/lib/store/demo-store';
 import { Seat, Profile } from '@/lib/types';
+import { createClient } from '@/lib/supabase/client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -36,7 +37,20 @@ export default function HomePage() {
 
   useEffect(() => {
     const store = getDemoStore();
-    const sync = () => {
+    const sync = async () => {
+      const supabase = createClient();
+      if (supabase) {
+        try {
+          const { data: dbSeats } = await supabase.from('seats').select('*').order('seat_number');
+          if (dbSeats && dbSeats.length > 0) {
+            setSeats(dbSeats);
+            setCurrentUser(store.getCurrentUser());
+            return;
+          }
+        } catch (err) {
+          console.warn('Supabase query failed on home page:', err);
+        }
+      }
       const data = store.getData();
       setSeats(data.seats);
       setCurrentUser(store.getCurrentUser());
@@ -47,12 +61,12 @@ export default function HomePage() {
     return () => unsub();
   }, []);
 
-  const totalSeats = seats.length || 16;
+  const totalSeats = seats.length;
   const vacantSeats = seats.filter((s) => s.status === 'vacant');
   const occupiedSeats = seats.filter((s) => s.status === 'occupied');
   const breakSeats = seats.filter((s) => s.status === 'break');
   const maintenanceSeats = seats.filter((s) => s.status === 'maintenance');
-  const occupancyPercent = Math.round(((occupiedSeats.length + breakSeats.length) / totalSeats) * 100);
+  const occupancyPercent = totalSeats > 0 ? Math.round(((occupiedSeats.length + breakSeats.length) / totalSeats) * 100) : 0;
 
   const filteredSeats =
     selectedZone === 'all'
@@ -191,74 +205,94 @@ export default function HomePage() {
         </div>
 
         {/* The Desk Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-3 sm:gap-4">
-          {filteredSeats.map((seat) => {
-            const isVacant = seat.status === 'vacant';
-            const isOccupied = seat.status === 'occupied';
-            const isBreak = seat.status === 'break';
-            const isMaint = seat.status === 'maintenance';
+        {filteredSeats.length === 0 ? (
+          <div className="py-16 text-center border-2 border-dashed border-gray-200 rounded-3xl bg-white p-8">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-3">
+              <BookOpen className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-bold text-gray-900">No Desks Available</h3>
+            <p className="text-xs text-gray-500 max-w-sm mx-auto mt-1">
+              There are currently no desks configured in this zone. As an admin, you can add new desks and print QR stickers in the Admin Portal.
+            </p>
+            <div className="mt-4">
+              <Link href="/admin">
+                <Button variant="primary" size="sm" className="gap-1.5">
+                  <Shield className="w-3.5 h-3.5" />
+                  Go to Admin Portal
+                </Button>
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-3 sm:gap-4">
+            {filteredSeats.map((seat) => {
+              const isVacant = seat.status === 'vacant';
+              const isOccupied = seat.status === 'occupied';
+              const isBreak = seat.status === 'break';
+              const isMaint = seat.status === 'maintenance';
 
-            return (
-              <button
-                key={seat.id}
-                type="button"
-                onClick={() => handleSeatClick(seat)}
-                className={`p-3.5 rounded-2xl border text-left transition-all duration-200 cursor-pointer flex flex-col justify-between min-h-[125px] relative group hover:shadow-lg hover:-translate-y-0.5 ${
-                  isVacant
-                    ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950 hover:bg-emerald-100/90'
-                    : isOccupied
-                    ? 'bg-rose-50 border-rose-300 text-rose-950 hover:bg-rose-100/90'
-                    : isBreak
-                    ? 'bg-amber-50 border-amber-300 text-amber-950 hover:bg-amber-100/90'
-                    : 'bg-slate-100 border-slate-300 text-slate-800 opacity-60'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-extrabold text-base tracking-tight">{seat.seat_number}</span>
-                    <span
-                      className={`w-2.5 h-2.5 rounded-full ${
-                        isVacant
-                          ? 'bg-emerald-500 ring-2 ring-emerald-300'
-                          : isOccupied
-                          ? 'bg-rose-500 ring-2 ring-rose-300'
-                          : isBreak
-                          ? 'bg-amber-500 ring-2 ring-amber-300 animate-pulse'
-                          : 'bg-gray-400'
-                      }`}
-                    />
+              return (
+                <button
+                  key={seat.id}
+                  type="button"
+                  onClick={() => handleSeatClick(seat)}
+                  className={`p-3.5 rounded-2xl border text-left transition-all duration-200 cursor-pointer flex flex-col justify-between min-h-[125px] relative group hover:shadow-lg hover:-translate-y-0.5 ${
+                    isVacant
+                      ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950 hover:bg-emerald-100/90'
+                      : isOccupied
+                      ? 'bg-rose-50 border-rose-300 text-rose-950 hover:bg-rose-100/90'
+                      : isBreak
+                      ? 'bg-amber-50 border-amber-300 text-amber-950 hover:bg-amber-100/90'
+                      : 'bg-slate-100 border-slate-300 text-slate-800 opacity-60'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="font-extrabold text-base tracking-tight">{seat.seat_number}</span>
+                      <span
+                        className={`w-2.5 h-2.5 rounded-full ${
+                          isVacant
+                            ? 'bg-emerald-500 ring-2 ring-emerald-300'
+                            : isOccupied
+                            ? 'bg-rose-500 ring-2 ring-rose-300'
+                            : isBreak
+                            ? 'bg-amber-500 ring-2 ring-amber-300 animate-pulse'
+                            : 'bg-gray-400'
+                        }`}
+                      />
+                    </div>
+                    <span className="text-[10px] text-gray-500 block truncate">{seat.zone.split('(')[0]}</span>
                   </div>
-                  <span className="text-[10px] text-gray-500 block truncate">{seat.zone.split('(')[0]}</span>
-                </div>
 
-                <div className="mt-3 pt-2 border-t border-black/5 text-[11px]">
-                  {isVacant && (
-                    <div className="text-emerald-700 font-bold flex items-center justify-between">
-                      <span>VACANT</span>
-                      <QrCode className="w-3.5 h-3.5 text-emerald-600 opacity-70 group-hover:opacity-100" />
-                    </div>
-                  )}
-                  {isOccupied && (
-                    <div className="text-rose-900 font-semibold truncate">
-                      👤 {seat.current_user_name || 'Occupied'}
-                    </div>
-                  )}
-                  {isBreak && (
-                    <div className="text-amber-900 font-semibold flex items-center gap-1">
-                      <Coffee className="w-3.5 h-3.5" />
-                      Break (30m)
-                    </div>
-                  )}
-                  {isMaint && (
-                    <div className="text-slate-500 font-medium">
-                      Maintenance
-                    </div>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                  <div className="mt-3 pt-2 border-t border-black/5 text-[11px]">
+                    {isVacant && (
+                      <div className="text-emerald-700 font-bold flex items-center justify-between">
+                        <span>VACANT</span>
+                        <QrCode className="w-3.5 h-3.5 text-emerald-600 opacity-70 group-hover:opacity-100" />
+                      </div>
+                    )}
+                    {isOccupied && (
+                      <div className="text-rose-900 font-semibold truncate">
+                        👤 {seat.current_user_name || 'Occupied'}
+                      </div>
+                    )}
+                    {isBreak && (
+                      <div className="text-amber-900 font-semibold flex items-center gap-1">
+                        <Coffee className="w-3.5 h-3.5" />
+                        Break (30m)
+                      </div>
+                    )}
+                    {isMaint && (
+                      <div className="text-slate-500 font-medium">
+                        Maintenance
+                      </div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* CORE WORKFLOWS EXPLANATION */}

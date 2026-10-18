@@ -48,21 +48,19 @@ export function Modal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/50 backdrop-blur-xs transition-opacity"
-        onClick={onClose}
-      />
-
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs transition-opacity overflow-y-auto cursor-pointer"
+      onClick={onClose}
+    >
       {/* Modal Dialog Content */}
       <div
         className={twMerge(
           clsx(
-            'relative z-50 w-full rounded-2xl bg-white p-6 shadow-2xl transition-all border border-gray-100 animate-in fade-in zoom-in-95',
+            'relative z-50 w-full rounded-2xl bg-white p-6 shadow-2xl transition-all border border-gray-100 my-auto animate-in fade-in zoom-in-95 cursor-default',
             maxWidthClasses[maxWidth]
           )
         )}
+        onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between pb-3 border-b border-gray-100">
           <div>
@@ -72,7 +70,7 @@ export function Modal({
           <button
             onClick={onClose}
             type="button"
-            className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition"
+            className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>

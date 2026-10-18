@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
   Shield,
@@ -68,6 +68,7 @@ export default function AdminPortalPage() {
 
   // Add Student modal state
   const [isAddStudentOpen, setIsAddStudentOpen] = useState(false);
+  const [isSubmittingStudent, setIsSubmittingStudent] = useState(false);
   const [newStudentName, setNewStudentName] = useState('');
   const [newStudentEmail, setNewStudentEmail] = useState('');
   const [newStudentPhone, setNewStudentPhone] = useState('');
@@ -76,6 +77,7 @@ export default function AdminPortalPage() {
 
   // Add Desk modal state
   const [isAddDeskOpen, setIsAddDeskOpen] = useState(false);
+  const [isSubmittingDesk, setIsSubmittingDesk] = useState(false);
   const [newDeskNumber, setNewDeskNumber] = useState('');
   const [newDeskZone, setNewDeskZone] = useState('Silent Zone (Floor 1)');
 
@@ -84,128 +86,221 @@ export default function AdminPortalPage() {
     setTimeout(() => setToastMessage(null), 5000);
   };
 
-  const handleEnrollStudentSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newStudentName || !newStudentEmail) return;
-
+  const sync = useCallback(async () => {
     const store = getDemoStore();
-    const res = store.enrollStudent({
-      full_name: newStudentName,
-      email: newStudentEmail,
-      phone: newStudentPhone,
-      monthly_fee: Number(newStudentFee) || 800,
-      due_date: newStudentDueDate || undefined,
-    });
+    const supabase = createClient();
+    if (supabase) {
+      try {
+        const [profilesRes, seatsRes, feesRes, sessionsRes] = await Promise.all([
+          supabase.from('profiles').select('*').order('created_at', { ascending: false }),
+          supabase.from('seats').select('*').order('seat_number'),
+          supabase.from('fee_records').select('*').order('created_at', { ascending: false }),
+          supabase.from('attendance_sessions').select('*').order('check_in', { ascending: false }),
+        ]);
 
-    if (res.success) {
-      showToast(`Student ${newStudentName} enrolled successfully with fee record!`);
+        if (profilesRes.data) {
+          setProfiles(profilesRes.data);
+        } else {
+          setProfiles(store.getData().profiles);
+        }
+
+        if (seatsRes.data && seatsRes.data.length > 0) {
+          setSeats(seatsRes.data);
+          if (selectedSeat) {
+            const updated = seatsRes.data.find((s: Seat) => s.id === selectedSeat.id);
+            if (updated) setSelectedSeat(updated);
+          }
+        } else {
+          setSeats(store.getData().seats);
+        }
+
+        if (feesRes.data) {
+          setFees(feesRes.data);
+        } else {
+          setFees(store.getData().fees);
+        }
+
+        if (sessionsRes.data) {
+          setSessions(sessionsRes.data);
+        } else {
+          setSessions(store.getData().sessions);
+        }
+        return;
+      } catch (err) {
+        console.warn('Supabase admin sync failed:', err);
+      }
+    }
+
+    // Demo store fallback
+    const data = store.getData();
+    setSeats(data.seats);
+    setProfiles(data.profiles);
+    setFees(data.fees);
+    setSessions(data.sessions);
+
+    if (selectedSeat) {
+      const updated = data.seats.find((s) => s.id === selectedSeat.id);
+      if (updated) setSelectedSeat(updated);
+    }
+  }, [selectedSeat]);
+
+  useEffect(() => {
+    sync();
+    const unsub = subscribeToStore(sync);
+    return () => unsub();
+  }, [sync]);
+
+  const handleEnrollStudentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const studentName = newStudentName.trim();
+    const studentEmail = newStudentEmail.trim().toLowerCase();
+    const studentPhone = newStudentPhone.trim();
+    const feeAmount = Number(newStudentFee) || 800;
+    const currentMonth = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(new Date());
+    const dueDate = newStudentDueDate || new Date(Date.now() + 15 * 86400 * 1000).toISOString().split('T')[0];
+
+    if (!studentName || !studentEmail) {
+      showToast('Please enter both student name and email', 'error');
+      return;
+    }
+
+    setIsSubmittingStudent(true);
+    try {
+      const supabase = createClient();
+      const studentId = crypto.randomUUID();
+
+      if (supabase) {
+        // Try inserting directly to Supabase profiles
+        const { error: profileErr } = await supabase.from('profiles').insert({
+          id: studentId,
+          full_name: studentName,
+          email: studentEmail,
+          phone: studentPhone || null,
+          monthly_fee: feeAmount,
+          role: 'student',
+        });
+
+        if (!profileErr) {
+          // Insert initial fee record in Supabase
+          await supabase.from('fee_records').insert({
+            user_id: studentId,
+            user_name: studentName,
+            user_email: studentEmail,
+            user_phone: studentPhone || null,
+            amount: feeAmount,
+            month_year: currentMonth,
+            due_date: dueDate,
+            status: 'pending',
+            notes: 'Initial admission fee record',
+          });
+        } else {
+          console.warn('Supabase profile insert error:', profileErr);
+          if (profileErr.code === '42501' || profileErr.message?.includes('violates row-level security')) {
+            showToast('Note: Run migration 002 in Supabase SQL editor to enable database writes. Enrolled locally.', 'info');
+          } else if (profileErr.message?.includes('foreign key constraint')) {
+            showToast('Note: Run migration 002 in Supabase SQL editor to drop offline foreign key. Enrolled locally.', 'info');
+          }
+        }
+      }
+
+      // Also save to active application store
+      const store = getDemoStore();
+      store.enrollStudent({
+        full_name: studentName,
+        email: studentEmail,
+        phone: studentPhone,
+        monthly_fee: feeAmount,
+        due_date: dueDate,
+      });
+
+      await sync();
+
+      showToast(`Student ${studentName} enrolled successfully!`);
       setIsAddStudentOpen(false);
       setNewStudentName('');
       setNewStudentEmail('');
       setNewStudentPhone('');
       setNewStudentFee('800');
       setNewStudentDueDate('');
-    } else {
-      showToast(res.error || 'Failed to enroll student', 'error');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to enroll student', 'error');
+    } finally {
+      setIsSubmittingStudent(false);
     }
   };
 
-  const handleAddDeskSubmit = (e: React.FormEvent) => {
+  const handleAddDeskSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newDeskNumber) return;
+    const deskNum = newDeskNumber.trim();
+    if (!deskNum) return;
 
-    const store = getDemoStore();
-    const res = store.addNewSeat({
-      seat_number: newDeskNumber,
-      zone: newDeskZone,
-    });
+    setIsSubmittingDesk(true);
+    try {
+      const seatNumFormatted = deskNum.startsWith('Desk') ? deskNum : `Desk ${deskNum}`;
+      const nextIdNum = seats.length + 1;
+      const newId = `SEAT-${String(nextIdNum).padStart(2, '0')}`;
+      const qrToken = `qr_desk_${nextIdNum}_token_${Math.random().toString(36).substring(2, 8)}`;
+      const nowIso = new Date().toISOString();
 
-    if (res.success) {
-      showToast(`${res.seat?.seat_number} added! QR code and sticker ready.`);
-      setIsAddDeskOpen(false);
-      setNewDeskNumber('');
-    } else {
-      showToast('Failed to create desk', 'error');
-    }
-  };
-
-  useEffect(() => {
-    const store = getDemoStore();
-    const sync = async () => {
-      // 1. Try real Supabase tables first
       const supabase = createClient();
       if (supabase) {
-        try {
-          const [profilesRes, seatsRes, feesRes, sessionsRes] = await Promise.all([
-            supabase.from('profiles').select('*'),
-            supabase.from('seats').select('*'),
-            supabase.from('fee_records').select('*'),
-            supabase.from('attendance_sessions').select('*'),
-          ]);
-
-          if (profilesRes.data && profilesRes.data.length > 0) {
-            setProfiles(profilesRes.data);
-          } else {
-            setProfiles(store.getData().profiles);
-          }
-
-          if (seatsRes.data && seatsRes.data.length > 0) {
-            setSeats(seatsRes.data);
-            if (selectedSeat) {
-              const updated = seatsRes.data.find((s: Seat) => s.id === selectedSeat.id);
-              if (updated) setSelectedSeat(updated);
-            }
-          } else {
-            setSeats(store.getData().seats);
-          }
-
-          if (feesRes.data) {
-            setFees(feesRes.data.length > 0 ? feesRes.data : store.getData().fees);
-          }
-          if (sessionsRes.data) {
-            setSessions(sessionsRes.data.length > 0 ? sessionsRes.data : store.getData().sessions);
-          }
-          return;
-        } catch (err) {
-          console.warn('Supabase admin sync failed:', err);
-        }
+        await supabase.from('seats').insert({
+          id: newId,
+          seat_number: seatNumFormatted,
+          zone: newDeskZone || 'Silent Zone (Floor 1)',
+          qr_token: qrToken,
+          status: 'vacant',
+          updated_at: nowIso,
+        });
       }
 
-      // 2. Demo store fallback
-      const data = store.getData();
-      setSeats(data.seats);
-      setProfiles(data.profiles);
-      setFees(data.fees);
-      setSessions(data.sessions);
+      const store = getDemoStore();
+      store.addNewSeat({
+        seat_number: deskNum,
+        zone: newDeskZone,
+      });
 
-      // Keep selectedSeat in sync if open
-      if (selectedSeat) {
-        const updated = data.seats.find((s) => s.id === selectedSeat.id);
-        if (updated) setSelectedSeat(updated);
-      }
-    };
-
-    sync();
-    const unsub = subscribeToStore(sync);
-    return () => unsub();
-  }, [selectedSeat]);
+      await sync();
+      showToast(`${seatNumFormatted} added! QR code and sticker ready.`);
+      setIsAddDeskOpen(false);
+      setNewDeskNumber('');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to create desk', 'error');
+    } finally {
+      setIsSubmittingDesk(false);
+    }
+  };
 
   // Seat Stats
-  const totalSeats = seats.length || 16;
+  const totalSeats = seats.length;
   const vacantSeats = seats.filter((s) => s.status === 'vacant');
   const occupiedSeats = seats.filter((s) => s.status === 'occupied');
   const breakSeats = seats.filter((s) => s.status === 'break');
   const maintenanceSeats = seats.filter((s) => s.status === 'maintenance');
-  const occupancyPercent = Math.round(((occupiedSeats.length + breakSeats.length) / totalSeats) * 100);
+  const occupancyPercent = totalSeats > 0 ? Math.round(((occupiedSeats.length + breakSeats.length) / totalSeats) * 100) : 0;
 
   // Manual Override Actions
-  const handleOverrideStatus = (newStatus: Seat['status']) => {
+  const handleOverrideStatus = async (newStatus: Seat['status']) => {
     if (!selectedSeat) return;
-    const store = getDemoStore();
-    const res = store.adminOverride(selectedSeat.id, newStatus);
-    if (res.success) {
+    try {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.from('seats').update({
+          status: newStatus,
+          current_user_id: newStatus === 'vacant' || newStatus === 'maintenance' ? null : selectedSeat.current_user_id,
+          current_user_name: newStatus === 'vacant' || newStatus === 'maintenance' ? null : selectedSeat.current_user_name,
+          current_user_email: newStatus === 'vacant' || newStatus === 'maintenance' ? null : selectedSeat.current_user_email,
+          break_started_at: newStatus === 'break' ? new Date().toISOString() : null,
+          updated_at: new Date().toISOString(),
+        }).eq('id', selectedSeat.id);
+      }
+      const store = getDemoStore();
+      store.adminOverride(selectedSeat.id, newStatus);
+      await sync();
       showToast(`${selectedSeat.seat_number} manually updated to ${newStatus.toUpperCase()}`);
       setIsSeatModalOpen(false);
+    } catch (err: any) {
+      showToast(err.message || 'Failed to update seat', 'error');
     }
   };
 
@@ -216,40 +311,60 @@ export default function AdminPortalPage() {
 
     setIsSubmittingFee(true);
     try {
+      const receiptNumber = `RCPT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const nowIso = new Date().toISOString();
+      const verifiedRef = transactionRef || `CASH-VERIFIED-${Date.now().toString().slice(-4)}`;
+
+      const supabase = createClient();
+      if (supabase) {
+        try {
+          await supabase.from('fee_records').update({
+            status: 'paid',
+            payment_mode: paymentMode,
+            transaction_ref: verifiedRef,
+            receipt_number: receiptNumber,
+            notes: feeNotes || null,
+            paid_at: nowIso,
+          }).eq('id', selectedFee.id);
+        } catch (err) {
+          console.warn('Supabase fee update error:', err);
+        }
+      }
+
       const store = getDemoStore();
       const res = store.markFeePaid(selectedFee.id, {
         paymentMode,
-        transactionRef: transactionRef || `CASH-VERIFIED-${Date.now().toString().slice(-4)}`,
+        transactionRef: verifiedRef,
         notes: feeNotes,
       });
 
-      if (res.success) {
-        setIsFeeModalOpen(false);
-        showToast(`Payment marked as PAID! Receipt ${res.receiptNumber} generated.`);
+      await sync();
 
-        // Dispatch Nodemailer Receipt Email
-        try {
-          await fetch('/api/email/send', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              type: 'payment_receipt',
-              payload: {
-                toEmail: selectedFee.user_email,
-                studentName: selectedFee.user_name,
-                amount: selectedFee.amount,
-                paymentMode: paymentMode.toUpperCase(),
-                transactionRef: transactionRef || 'Cash Front-Desk Receipt',
-                receiptNumber: res.receiptNumber,
-                paidAt: new Date().toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }),
-                monthYear: selectedFee.month_year,
-              },
-            }),
-          });
-          showToast(`Receipt email sent to ${selectedFee.user_email}`);
-        } catch {
-          // Fallback
-        }
+      setIsFeeModalOpen(false);
+      showToast(`Payment marked as PAID! Receipt ${receiptNumber} generated.`);
+
+      // Dispatch Nodemailer Receipt Email
+      try {
+        await fetch('/api/email/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            type: 'payment_receipt',
+            payload: {
+              toEmail: selectedFee.user_email,
+              studentName: selectedFee.user_name,
+              amount: selectedFee.amount,
+              paymentMode: paymentMode.toUpperCase(),
+              transactionRef: verifiedRef,
+              receiptNumber: receiptNumber,
+              paidAt: new Date().toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }),
+              monthYear: selectedFee.month_year,
+            },
+          }),
+        });
+        showToast(`Receipt email sent to ${selectedFee.user_email}`);
+      } catch {
+        // Fallback
       }
     } finally {
       setIsSubmittingFee(false);
@@ -479,8 +594,17 @@ export default function AdminPortalPage() {
                 </div>
               </CardHeader>
               <CardContent>
-                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-3">
-                  {seats.map((seat) => {
+                {seats.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-gray-500">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <Grid className="w-8 h-8 text-gray-300" />
+                      <span className="font-semibold text-gray-700">No desks added yet</span>
+                      <span className="text-[11px] text-gray-400">Click &quot;Add Desk&quot; above to add your first study desk to the floor plan.</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-3">
+                    {seats.map((seat) => {
                     const isVacant = seat.status === 'vacant';
                     const isOccupied = seat.status === 'occupied';
                     const isBreak = seat.status === 'break';
@@ -549,6 +673,7 @@ export default function AdminPortalPage() {
                     );
                   })}
                 </div>
+              )}
               </CardContent>
             </Card>
           </div>
@@ -594,7 +719,20 @@ export default function AdminPortalPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 text-gray-700">
-                      {filteredFees.map((fee) => (
+                      {filteredFees.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-12 text-center text-xs text-gray-500">
+                            <div className="flex flex-col items-center justify-center gap-2">
+                              <CreditCard className="w-8 h-8 text-gray-300" />
+                              <span className="font-semibold text-gray-700">No fee records found</span>
+                              <span className="text-[11px] text-gray-400">
+                                {searchFeeQuery ? 'No fee records match your search criteria.' : 'Enrolling a student automatically generates their monthly billing card.'}
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredFees.map((fee) => (
                         <tr key={fee.id} className="hover:bg-gray-50/80 transition-colors">
                           <td className="py-3.5 px-3">
                             <div className="font-bold text-gray-900">{fee.user_name}</div>
@@ -667,7 +805,7 @@ export default function AdminPortalPage() {
                             )}
                           </td>
                         </tr>
-                      ))}
+                      )))}
                     </tbody>
                   </table>
                 </div>
@@ -725,34 +863,48 @@ export default function AdminPortalPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 text-gray-700">
-                      {filteredStudents.map((st) => {
-                        const userSessions = sessions.filter((s) => s.user_id === st.id);
-                        const totalMins = userSessions.reduce((a, b) => a + (b.total_minutes || 0), 0);
-                        const hours = (totalMins / 60).toFixed(1);
+                      {filteredStudents.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-12 text-center text-xs text-gray-500">
+                            <div className="flex flex-col items-center justify-center gap-2">
+                              <Users className="w-8 h-8 text-gray-300" />
+                              <span className="font-semibold text-gray-700">No students registered yet</span>
+                              <span className="text-[11px] text-gray-400">
+                                {searchStudentQuery ? 'No students match your search criteria.' : 'Click "Enroll New Student" above to register your first student.'}
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredStudents.map((st) => {
+                          const userSessions = sessions.filter((s) => s.user_id === st.id);
+                          const totalMins = userSessions.reduce((a, b) => a + (b.total_minutes || 0), 0);
+                          const hours = (totalMins / 60).toFixed(1);
 
-                        return (
-                          <tr key={st.id} className="hover:bg-gray-50/80 transition-colors">
-                            <td className="py-3 px-3 font-bold text-gray-900">{st.full_name}</td>
-                            <td className="py-3 px-3 font-mono text-gray-600">{st.email}</td>
-                            <td className="py-3 px-3">{st.phone || 'N/A'}</td>
-                            <td className="py-3 px-3 font-semibold">{userSessions.length} sessions</td>
-                            <td className="py-3 px-3 font-bold text-emerald-700">{hours} hrs</td>
-                            <td className="py-3 px-3 text-right">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  setSelectedStudent(st);
-                                  setIsStudentHistoryOpen(true);
-                                }}
-                                className="text-xs gap-1"
-                              >
-                                View Log ({userSessions.length})
-                              </Button>
-                            </td>
-                          </tr>
-                        );
-                      })}
+                          return (
+                            <tr key={st.id} className="hover:bg-gray-50/80 transition-colors">
+                              <td className="py-3 px-3 font-bold text-gray-900">{st.full_name}</td>
+                              <td className="py-3 px-3 font-mono text-gray-600">{st.email}</td>
+                              <td className="py-3 px-3">{st.phone || 'N/A'}</td>
+                              <td className="py-3 px-3 font-semibold">{userSessions.length} sessions</td>
+                              <td className="py-3 px-3 font-bold text-emerald-700">{hours} hrs</td>
+                              <td className="py-3 px-3 text-right">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    setSelectedStudent(st);
+                                    setIsStudentHistoryOpen(true);
+                                  }}
+                                  className="text-xs gap-1"
+                                >
+                                  View Log ({userSessions.length})
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -774,29 +926,39 @@ export default function AdminPortalPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6">
-                  {seats.map((seat) => {
-                    const qrUrl =
-                      typeof window !== 'undefined'
-                        ? `${window.location.origin}/seat/${seat.id}?token=${seat.qr_token}`
-                        : `https://quietstudy.lib/seat/${seat.id}?token=${seat.qr_token}`;
+                {seats.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-gray-500">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <QrCode className="w-8 h-8 text-gray-300" />
+                      <span className="font-semibold text-gray-700">No desks configured</span>
+                      <span className="text-[11px] text-gray-400">Click &quot;Add Desk&quot; in the Live Seat Map tab to create desks and generate printable QR stickers.</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6">
+                    {seats.map((seat) => {
+                      const qrUrl =
+                        typeof window !== 'undefined'
+                          ? `${window.location.origin}/seat/${seat.id}?token=${seat.qr_token}`
+                          : `https://quietstudy.lib/seat/${seat.id}?token=${seat.qr_token}`;
 
-                    return (
-                      <div key={seat.id} className="p-4 bg-gray-50 rounded-2xl border border-gray-200 text-center">
-                        <QRCodeDisplay
-                          value={qrUrl}
-                          size={150}
-                          label={seat.seat_number}
-                          subLabel={seat.zone}
-                          downloadFilename={`${seat.id}-sticker.png`}
-                        />
-                        <div className="mt-2 text-[10px] font-mono text-gray-400 truncate">
-                          {seat.id}
+                      return (
+                        <div key={seat.id} className="p-4 bg-gray-50 rounded-2xl border border-gray-200 text-center">
+                          <QRCodeDisplay
+                            value={qrUrl}
+                            size={150}
+                            label={seat.seat_number}
+                            subLabel={seat.zone}
+                            downloadFilename={`${seat.id}-sticker.png`}
+                          />
+                          <div className="mt-2 text-[10px] font-mono text-gray-400 truncate">
+                            {seat.id}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
               </CardContent>
             </Card>
           </div>
@@ -1101,8 +1263,8 @@ export default function AdminPortalPage() {
               <Button variant="ghost" size="sm" type="button" onClick={() => setIsAddStudentOpen(false)}>
                 Cancel
               </Button>
-              <Button variant="primary" size="sm" type="submit">
-                Complete Enrollment
+              <Button variant="primary" size="sm" type="submit" disabled={isSubmittingStudent} className="cursor-pointer">
+                {isSubmittingStudent ? 'Enrolling...' : 'Complete Enrollment'}
               </Button>
             </div>
           </form>
@@ -1152,8 +1314,8 @@ export default function AdminPortalPage() {
               <Button variant="ghost" size="sm" type="button" onClick={() => setIsAddDeskOpen(false)}>
                 Cancel
               </Button>
-              <Button variant="primary" size="sm" type="submit">
-                Create Desk &amp; QR
+              <Button variant="primary" size="sm" type="submit" disabled={isSubmittingDesk} className="cursor-pointer">
+                {isSubmittingDesk ? 'Creating...' : 'Create Desk & QR'}
               </Button>
             </div>
           </form>

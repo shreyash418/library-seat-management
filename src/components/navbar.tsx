@@ -67,10 +67,14 @@ export function Navbar() {
       setCurrentUser(user);
       setProfiles(data.profiles);
 
-      const foundSeat = data.seats.find(
-        (s) => s.current_user_id === user.id && (s.status === 'occupied' || s.status === 'break')
-      );
-      setActiveSeat(foundSeat || null);
+      if (user) {
+        const foundSeat = data.seats.find(
+          (s) => s.current_user_id === user.id && (s.status === 'occupied' || s.status === 'break')
+        );
+        setActiveSeat(foundSeat || null);
+      } else {
+        setActiveSeat(null);
+      }
     };
 
     update();
@@ -90,7 +94,9 @@ export function Navbar() {
     }
     if (typeof window !== 'undefined') {
       localStorage.removeItem('quietstudy_current_user_v1');
+      localStorage.removeItem('quietstudy_current_user_v3');
     }
+    getDemoStore().setCurrentUser(null);
     setIsUserMenuOpen(false);
     window.location.href = '/auth/login';
   };
@@ -173,38 +179,53 @@ export function Navbar() {
 
               {/* User Account / Role Menu */}
               <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-gray-200 hover:border-gray-300 bg-white shadow-xs text-xs font-medium text-gray-700 hover:bg-gray-50 transition cursor-pointer"
-                >
-                  <div className="w-6 h-6 rounded-full bg-gray-100 flex items-center justify-center text-gray-700 font-bold text-[11px]">
-                    {currentUser?.role === 'admin' ? (
-                      <Shield className="w-3.5 h-3.5 text-blue-600" />
-                    ) : (
-                      <User className="w-3.5 h-3.5 text-emerald-600" />
-                    )}
-                  </div>
-                  <div className="text-left hidden lg:block">
-                    <div className="font-semibold text-gray-900 text-xs truncate max-w-[130px]">
-                      {currentUser?.full_name || currentUser?.email || 'Account'}
+                {currentUser ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-gray-200 hover:border-gray-300 bg-white shadow-xs text-xs font-medium text-gray-700 hover:bg-gray-50 transition cursor-pointer"
+                  >
+                    <div className="w-6 h-6 rounded-full bg-gray-100 flex items-center justify-center text-gray-700 font-bold text-[11px]">
+                      {currentUser?.role === 'admin' ? (
+                        <Shield className="w-3.5 h-3.5 text-blue-600" />
+                      ) : (
+                        <User className="w-3.5 h-3.5 text-emerald-600" />
+                      )}
                     </div>
-                  </div>
-                  <Badge
-                    variant={currentUser?.role === 'admin' ? 'default' : 'vacant'}
-                    className="text-[10px] py-0 px-1.5"
+                    <div className="text-left hidden lg:block">
+                      <div className="font-semibold text-gray-900 text-xs truncate max-w-[130px]">
+                        {currentUser?.full_name || currentUser?.email}
+                      </div>
+                    </div>
+                    <Badge
+                      variant={currentUser?.role === 'admin' ? 'default' : 'vacant'}
+                      className="text-[10px] py-0 px-1.5"
+                    >
+                      {currentUser?.role?.toUpperCase() || 'STUDENT'}
+                    </Badge>
+                    <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
+                  </button>
+                ) : (
+                  <Link
+                    href="/auth/login"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs text-xs font-semibold transition"
                   >
-                    {currentUser?.role?.toUpperCase() || 'STUDENT'}
-                  </Badge>
-                  <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
-                </button>
+                    <User className="w-3.5 h-3.5" />
+                    Sign In
+                  </Link>
+                )}
 
-                {/* Dropdown Menu */}
+                {/* Dropdown Menu & Click-Outside Backdrop */}
                 {isUserMenuOpen && (
-                  <div
-                    className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-2xl border border-gray-200 py-2 z-50 animate-in fade-in zoom-in-95"
-                    onClick={(e) => e.stopPropagation()}
-                  >
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setIsUserMenuOpen(false)}
+                    />
+                    <div
+                      className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-2xl border border-gray-200 py-2 z-50 animate-in fade-in zoom-in-95"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                     {isSupabaseAuth ? (
                       // Real Authenticated Supabase User Menu
                       <div className="p-3 space-y-3">
@@ -318,6 +339,7 @@ export function Navbar() {
                       </>
                     )}
                   </div>
+                  </>
                 )}
               </div>
             </div>
