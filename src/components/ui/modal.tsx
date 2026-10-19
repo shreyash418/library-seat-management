@@ -11,7 +11,7 @@ interface ModalProps {
   title?: string;
   description?: string;
   children: React.ReactNode;
-  maxWidth?: 'sm' | 'md' | 'lg' | 'xl';
+  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
 }
 
 export function Modal({
@@ -45,38 +45,44 @@ export function Modal({
     md: 'max-w-md',
     lg: 'max-w-lg',
     xl: 'max-w-xl',
+    '2xl': 'max-w-2xl',
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs transition-opacity overflow-y-auto cursor-pointer"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-xs transition-opacity overflow-y-auto cursor-pointer"
       onClick={onClose}
     >
-      {/* Modal Dialog Content */}
+      {/* Modal Dialog Box */}
       <div
         className={twMerge(
           clsx(
-            'relative z-50 w-full rounded-2xl bg-white p-6 shadow-2xl transition-all border border-gray-100 my-auto animate-in fade-in zoom-in-95 cursor-default',
+            'relative z-50 w-full max-h-[92vh] flex flex-col rounded-2xl bg-white p-5 sm:p-6 shadow-2xl transition-all border border-gray-100 my-auto animate-in fade-in zoom-in-95 cursor-default',
             maxWidthClasses[maxWidth]
           )
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-          <div>
-            {title && <h3 className="text-lg font-bold text-gray-900">{title}</h3>}
-            {description && <p className="text-xs text-gray-500 mt-0.5">{description}</p>}
+        {/* Header */}
+        <div className="flex items-start justify-between pb-3 border-b border-gray-100 shrink-0">
+          <div className="pr-4">
+            {title && <h3 className="text-base sm:text-lg font-bold text-gray-900 leading-snug">{title}</h3>}
+            {description && <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">{description}</p>}
           </div>
           <button
             onClick={onClose}
             type="button"
-            className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition cursor-pointer"
+            className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 transition cursor-pointer shrink-0"
+            aria-label="Close dialog"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4 sm:h-5 sm:w-5" />
           </button>
         </div>
 
-        <div className="mt-4">{children}</div>
+        {/* Scrollable Content Body so no inputs are ever cut off */}
+        <div className="mt-4 overflow-y-auto flex-1 pr-1 -mr-1">
+          {children}
+        </div>
       </div>
     </div>
   );

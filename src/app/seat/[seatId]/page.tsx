@@ -429,7 +429,7 @@ function SeatPageContent({ params }: SeatPageProps) {
                     </p>
                     <div className="pt-2">
                       <Link
-                        href={`/auth/login?redirect=${encodeURIComponent(`/seat/${seat.id}?token=${token || ''}`)}`}
+                        href={`/auth/login?next=${encodeURIComponent(`/seat/${seat.id}?token=${token || ''}`)}`}
                         className="block"
                       >
                         <Button variant="primary" size="lg" className="w-full gap-2 font-bold shadow-md shadow-emerald-600/20">

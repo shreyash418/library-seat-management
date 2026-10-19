@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Shield,
   Users,
@@ -44,6 +45,9 @@ import { Modal } from '@/components/ui/modal';
 import { QRCodeDisplay } from '@/components/qr-code-display';
 
 export default function AdminPortalPage() {
+  const router = useRouter();
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [isAuthorized, setIsAuthorized] = useState(false);
   const [activeTab, setActiveTab] = useState<'map' | 'fees' | 'students' | 'stickers'>('map');
 
   const [seats, setSeats] = useState<Seat[]>([]);
@@ -134,6 +138,50 @@ export default function AdminPortalPage() {
     setTimeout(() => setToastMessage(null), 5000);
   };
 
+  // Auth guard: only admins can view this page
+  useEffect(() => {
+    const checkAuth = async () => {
+      const supabase = createClient();
+      if (supabase) {
+        try {
+          const { data: { user } } = await supabase.auth.getUser();
+          if (user) {
+            const { data: profile } = await supabase
+              .from('profiles')
+              .select('role')
+              .eq('id', user.id)
+              .maybeSingle();
+            if (profile?.role === 'admin') {
+              setIsAuthorized(true);
+              setIsAuthLoading(false);
+              return;
+            } else if (profile) {
+              // Authenticated but not admin
+              router.replace('/student');
+              return;
+            }
+          }
+        } catch {
+          // fall through to demo store
+        }
+      }
+      // Demo store check
+      const store = getDemoStore();
+      const user = store.getCurrentUser();
+      if (user?.role === 'admin') {
+        setIsAuthorized(true);
+      } else if (user) {
+        router.replace('/student');
+        return;
+      } else {
+        router.replace('/auth/login?next=/admin');
+        return;
+      }
+      setIsAuthLoading(false);
+    };
+    checkAuth();
+  }, [router]);
+
   const sync = useCallback(async () => {
     const store = getDemoStore();
     const localData = store.getData();
@@ -148,17 +196,32 @@ export default function AdminPortalPage() {
           supabase.from('attendance_sessions').select('*').order('check_in', { ascending: false }),
         ]);
 
-        // Merge DB profiles with local profiles to guarantee enrolled students are immediately visible
+        // 1. Merge Profiles: filter out deleted, prioritize local edits over stale DB records
         const dbProfiles: Profile[] = profilesRes.data || [];
-        const mergedProfiles = [...dbProfiles];
+        const mergedProfiles: Profile[] = [];
+
+        for (const dp of dbProfiles) {
+          if (store.isStudentDeleted(dp.id)) continue;
+          const matchingLocal = localData.profiles.find(
+            (p) => p.id === dp.id || p.email.toLowerCase() === dp.email.toLowerCase()
+          );
+          if (matchingLocal) {
+            mergedProfiles.push({ ...dp, ...matchingLocal });
+          } else {
+            mergedProfiles.push(dp);
+          }
+        }
+
+        // Add any local-only enrolled profiles
         for (const lp of localData.profiles) {
+          if (store.isStudentDeleted(lp.id)) continue;
           if (!mergedProfiles.some((p) => p.id === lp.id || p.email.toLowerCase() === lp.email.toLowerCase())) {
             mergedProfiles.push(lp);
           }
         }
         setProfiles(mergedProfiles);
 
-        // Merge Seats
+        // 2. Merge Seats
         const dbSeats: Seat[] = seatsRes.data || [];
         const mergedSeats = [...dbSeats];
         for (const ls of localData.seats) {
@@ -166,26 +229,47 @@ export default function AdminPortalPage() {
             mergedSeats.push(ls);
           }
         }
+        // Vacate seat if assigned to deleted student
+        mergedSeats.forEach((s) => {
+          if (s.current_user_id && store.isStudentDeleted(s.current_user_id)) {
+            s.status = 'vacant';
+            s.current_user_id = null;
+            s.current_user_name = null;
+            s.current_user_email = null;
+          }
+        });
         setSeats(mergedSeats);
         if (selectedSeat) {
           const updated = mergedSeats.find((s) => s.id === selectedSeat.id);
           if (updated) setSelectedSeat(updated);
         }
 
-        // Merge Fees
-        const dbFees: FeeRecord[] = feesRes.data || [];
-        const mergedFees = [...dbFees];
+        // 3. Merge Fees: exclude deleted students and merge local status
+        const dbFees: FeeRecord[] = (feesRes.data || []).filter((f: FeeRecord) => !store.isStudentDeleted(f.user_id));
+        const mergedFees: FeeRecord[] = [];
+        for (const df of dbFees) {
+          const matchingLocal = localData.fees.find((f) => f.id === df.id);
+          if (matchingLocal) {
+            mergedFees.push({ ...df, ...matchingLocal });
+          } else {
+            mergedFees.push(df);
+          }
+        }
         for (const lf of localData.fees) {
+          if (store.isStudentDeleted(lf.user_id)) continue;
           if (!mergedFees.some((f) => f.id === lf.id)) {
             mergedFees.push(lf);
           }
         }
         setFees(mergedFees);
 
-        // Merge Sessions
-        const dbSessions: AttendanceSession[] = sessionsRes.data || [];
+        // 4. Merge Sessions: exclude deleted students
+        const dbSessions: AttendanceSession[] = (sessionsRes.data || []).filter(
+          (s: AttendanceSession) => !store.isStudentDeleted(s.user_id)
+        );
         const mergedSessions = [...dbSessions];
         for (const ls of localData.sessions) {
+          if (store.isStudentDeleted(ls.user_id)) continue;
           if (!mergedSessions.some((s) => s.id === ls.id)) {
             mergedSessions.push(ls);
           }
@@ -363,7 +447,20 @@ export default function AdminPortalPage() {
             email: updates.email,
             phone: updates.phone || null,
             monthly_fee: updates.monthly_fee,
+            status: updates.status,
+            renewal_day: updates.renewal_day,
+            admission_date: updates.admission_date || null,
+            notes: updates.notes || null,
           }).eq('id', editingStudent.id);
+
+          // Update pending fee record
+          await supabase.from('fee_records').update({
+            user_name: updates.full_name,
+            user_email: updates.email,
+            user_phone: updates.phone || null,
+            amount: updates.monthly_fee,
+            due_date: updates.due_date,
+          }).eq('user_id', editingStudent.id).eq('status', 'pending');
         } catch (err) {
           console.warn('Supabase student update error:', err);
         }
@@ -395,8 +492,18 @@ export default function AdminPortalPage() {
       const supabase = createClient();
       if (supabase) {
         try {
-          await supabase.from('profiles').delete().eq('id', deletingStudent.id);
+          // Delete child records first to satisfy relational foreign key constraints
+          await supabase.from('attendance_sessions').delete().eq('user_id', deletingStudent.id);
           await supabase.from('fee_records').delete().eq('user_id', deletingStudent.id);
+          await supabase.from('seats').update({
+            status: 'vacant',
+            current_user_id: null,
+            current_user_name: null,
+            current_user_email: null,
+            session_started_at: null,
+            break_started_at: null,
+          }).eq('current_user_id', deletingStudent.id);
+          await supabase.from('profiles').delete().eq('id', deletingStudent.id);
         } catch (err) {
           console.warn('Supabase student delete error:', err);
         }
@@ -676,6 +783,41 @@ export default function AdminPortalPage() {
     return currentStatus === studentStatusFilter;
   });
 
+  if (isAuthLoading) {
+    return (
+      <div className="min-h-screen bg-gray-50/70 pb-20 pt-16 flex flex-col items-center justify-center">
+        <div className="flex flex-col items-center gap-3 animate-pulse">
+          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-600 via-emerald-500 to-teal-400 flex items-center justify-center text-white font-black text-2xl shadow-lg shadow-emerald-500/30">
+            Q
+          </div>
+          <p className="text-sm font-bold text-gray-800">Verifying Admin Access...</p>
+          <div className="w-48 h-2 bg-gray-200 rounded-full overflow-hidden">
+            <div className="w-full h-full bg-emerald-600 animate-pulse" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthorized) {
+    return (
+      <div className="min-h-screen bg-gray-50/70 pb-20 pt-16 flex flex-col items-center justify-center px-4">
+        <div className="p-8 bg-white border border-gray-200 rounded-3xl shadow-sm text-center max-w-md space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+            <Shield className="w-6 h-6" />
+          </div>
+          <h2 className="text-lg font-bold text-gray-900">Admin Authorization Required</h2>
+          <p className="text-xs text-gray-500 leading-relaxed">
+            This portal is restricted to library administrators. You will be redirected to the student dashboard.
+          </p>
+          <Link href="/student" className="inline-block pt-2">
+            <Button variant="primary" size="sm">Go to Student Dashboard</Button>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-gray-50/70 pb-20 pt-8">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
@@ -716,8 +858,8 @@ export default function AdminPortalPage() {
             </p>
           </div>
 
-          {/* Quick tab switcher */}
-          <div className="flex items-center gap-1.5 p-1 bg-white rounded-xl border border-gray-200 shadow-xs">
+          {/* Quick tab switcher with smooth horizontal scroll on mobile */}
+          <div className="flex items-center gap-1.5 p-1 bg-white rounded-xl border border-gray-200 shadow-xs overflow-x-auto scrollbar-none w-full sm:w-auto">
             <button
               onClick={() => setActiveTab('map')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
@@ -1255,8 +1397,14 @@ export default function AdminPortalPage() {
                       ) : (
                         filteredStudents.map((st) => {
                           const userSessions = sessions.filter((s) => s.user_id === st.id);
-                          const totalMins = userSessions.reduce((a, b) => a + (b.total_minutes || 0), 0);
-                          const hours = (totalMins / 60).toFixed(1);
+                          const totalMins = userSessions.reduce((a, b) => {
+                            if (b.total_minutes) return a + b.total_minutes;
+                            if (b.check_in && !b.check_out) {
+                              return a + Math.max(1, Math.round((Date.now() - new Date(b.check_in).getTime()) / 60000));
+                            }
+                            return a;
+                          }, 0);
+                          const hoursFormatted = totalMins >= 60 ? `${(totalMins / 60).toFixed(1)} hrs` : `${totalMins} mins`;
                           const status = st.status || 'active';
                           const renewalDay = st.renewal_day || 1;
 
@@ -1306,7 +1454,7 @@ export default function AdminPortalPage() {
                                 </div>
                               </td>
                               <td className="py-3.5 px-3">
-                                <div className="font-bold text-emerald-800">{hours} hrs</div>
+                                <div className="font-bold text-emerald-800">{hoursFormatted}</div>
                                 <div className="text-[10px] text-gray-400">{userSessions.length} total sessions</div>
                               </td>
                               <td className="py-3.5 px-3 text-right space-x-1.5 whitespace-nowrap">
@@ -1632,6 +1780,7 @@ export default function AdminPortalPage() {
           onClose={() => setIsAddStudentOpen(false)}
           title="Enroll New Student"
           description="Register a new student, assign their monthly fee, and set up their renewal date."
+          maxWidth="lg"
         >
           <form onSubmit={handleEnrollStudentSubmit} className="space-y-4">
             <div>
@@ -1795,6 +1944,7 @@ export default function AdminPortalPage() {
             onClose={() => setIsEditStudentOpen(false)}
             title={`Edit Student: ${editingStudent.full_name}`}
             description="Update student contact info, monthly fee, renewal date, or enable/disable account."
+            maxWidth="lg"
           >
             <form onSubmit={handleEditStudentSubmit} className="space-y-4">
               <div>

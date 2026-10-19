@@ -102,7 +102,7 @@ export default function HomePage() {
               variant="primary"
               size="lg"
               onClick={() => setIsScannerOpen(true)}
-              className="gap-2 font-bold shadow-lg shadow-emerald-600/25"
+              className="gap-2 font-bold shadow-lg shadow-emerald-600/25 cursor-pointer"
             >
               <QrCode className="w-5 h-5" />
               Scan Desk QR Code
@@ -111,16 +111,18 @@ export default function HomePage() {
             <Link href="/student">
               <Button variant="outline" size="lg" className="gap-2 font-semibold">
                 <User className="w-5 h-5 text-emerald-600" />
-                Student Portal
+                {currentUser ? 'My Dashboard' : 'Student Portal'}
               </Button>
             </Link>
 
-            <Link href="/admin">
-              <Button variant="secondary" size="lg" className="gap-2 font-semibold">
-                <Shield className="w-5 h-5 text-blue-600" />
-                Admin Portal
-              </Button>
-            </Link>
+            {currentUser?.role === 'admin' && (
+              <Link href="/admin">
+                <Button variant="secondary" size="lg" className="gap-2 font-semibold text-blue-900 bg-blue-50 hover:bg-blue-100">
+                  <Shield className="w-5 h-5 text-blue-600" />
+                  Admin Portal
+                </Button>
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -214,14 +216,20 @@ export default function HomePage() {
             <p className="text-xs text-gray-500 max-w-sm mx-auto mt-1">
               There are currently no desks configured in this zone. As an admin, you can add new desks and print QR stickers in the Admin Portal.
             </p>
-            <div className="mt-4">
-              <Link href="/admin">
-                <Button variant="primary" size="sm" className="gap-1.5">
-                  <Shield className="w-3.5 h-3.5" />
-                  Go to Admin Portal
-                </Button>
-              </Link>
-            </div>
+            {currentUser?.role === 'admin' ? (
+              <div className="mt-4">
+                <Link href="/admin">
+                  <Button variant="primary" size="sm" className="gap-1.5">
+                    <Shield className="w-3.5 h-3.5" />
+                    Go to Admin Portal
+                  </Button>
+                </Link>
+              </div>
+            ) : (
+              <div className="mt-4">
+                <p className="text-xs text-gray-400">Please check back shortly or check another library zone.</p>
+              </div>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-3 sm:gap-4">

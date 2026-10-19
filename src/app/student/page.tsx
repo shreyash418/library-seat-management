@@ -35,6 +35,7 @@ export default function StudentDashboardPage() {
   const [feeRecord, setFeeRecord] = useState<FeeRecord | null>(null);
   const [activeSeat, setActiveSeat] = useState<Seat | null>(null);
   const [isSupabaseUser, setIsSupabaseUser] = useState(false);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
 
   useEffect(() => {
     const store = getDemoStore();
@@ -95,6 +96,7 @@ export default function StudentDashboardPage() {
             if (feeData) {
               setFeeRecord(feeData);
             }
+            setIsAuthLoading(false);
             return;
           }
         } catch (err) {
@@ -128,6 +130,7 @@ export default function StudentDashboardPage() {
         setFeeRecord(null);
         setActiveSeat(null);
       }
+      setIsAuthLoading(false);
     };
 
     sync();
@@ -141,9 +144,17 @@ export default function StudentDashboardPage() {
   const vacantCount = seats.filter((s) => s.status === 'vacant').length;
   const occupancyPercent = totalSeats > 0 ? Math.round((occupiedCount / totalSeats) * 100) : 0;
 
-  // Compute Study Stats
-  const totalMinutesStudied = sessions.reduce((acc, s) => acc + (s.total_minutes || 0), 0);
-  const totalHours = (totalMinutesStudied / 60).toFixed(1);
+  // Compute Study Stats (including active ongoing sessions)
+  const totalMinutesStudied = sessions.reduce((acc, s) => {
+    if (s.total_minutes) return acc + s.total_minutes;
+    if (s.check_in && !s.check_out) {
+      return acc + Math.max(1, Math.round((Date.now() - new Date(s.check_in).getTime()) / 60000));
+    }
+    return acc;
+  }, 0);
+  const studyHours = Math.floor(totalMinutesStudied / 60);
+  const studyMins = totalMinutesStudied % 60;
+  const formattedStudyTime = totalMinutesStudied >= 60 ? `${studyHours}h ${studyMins}m` : `${totalMinutesStudied}m`;
   const streakDays = sessions.length > 0 ? Math.min(7, Math.max(1, sessions.length)) : 0;
 
   // UPI payment link
@@ -154,6 +165,22 @@ export default function StudentDashboardPage() {
   const upiPayLink = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
     upiName
   )}&am=${feeAmount}&tn=${encodeURIComponent(`QuietStudy Fee - ${studentName}`)}`;
+
+  if (isAuthLoading) {
+    return (
+      <div className="min-h-screen bg-gray-50/70 pb-16 pt-16 flex flex-col items-center justify-center">
+        <div className="flex flex-col items-center gap-3 animate-pulse">
+          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-600 via-emerald-500 to-teal-400 flex items-center justify-center text-white font-black text-2xl shadow-lg shadow-emerald-500/30">
+            Q
+          </div>
+          <p className="text-sm font-bold text-gray-800">Loading Student Dashboard...</p>
+          <div className="w-48 h-2 bg-gray-200 rounded-full overflow-hidden">
+            <div className="w-full h-full bg-emerald-600 animate-pulse" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!currentUser) {
     return (
@@ -331,16 +358,18 @@ export default function StudentDashboardPage() {
           <Card className="shadow-xs">
             <CardHeader className="pb-2">
               <CardDescription className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                Total Hours Studied
+                Total Study Time
               </CardDescription>
               <CardTitle className="text-2xl font-black text-gray-900 mt-1 flex items-baseline gap-1.5">
-                {totalHours} <span className="text-sm font-semibold text-gray-500">hrs</span>
+                {formattedStudyTime}
               </CardTitle>
             </CardHeader>
             <CardContent>
               <div className="flex items-center gap-1 text-[11px] text-gray-500">
                 <Clock className="w-3 h-3 text-emerald-600" />
-                Across {sessions.length} recorded sessions
+                {totalMinutesStudied > 0
+                  ? `${(totalMinutesStudied / 60).toFixed(1)} hrs across ${sessions.length} sessions`
+                  : 'No study logs recorded yet'}
               </div>
             </CardContent>
           </Card>
@@ -451,7 +480,11 @@ export default function StudentDashboardPage() {
                               )}
                             </td>
                             <td className="py-3 px-3 font-mono font-medium">
-                              {sess.total_minutes ? `${sess.total_minutes}m` : 'Active'}
+                              {sess.total_minutes
+                                ? `${sess.total_minutes}m`
+                                : sess.check_in && !sess.check_out
+                                ? `${Math.max(1, Math.round((Date.now() - new Date(sess.check_in).getTime()) / 60000))}m (Active)`
+                                : 'Active'}
                             </td>
                             <td className="py-3 px-3">
                               <Badge

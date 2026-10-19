@@ -17,7 +17,7 @@ import {
   Phone,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { getDemoStore, INITIAL_PROFILES } from '@/lib/store/demo-store';
+import { getDemoStore } from '@/lib/store/demo-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
@@ -25,7 +25,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextUrl = searchParams.get('next') || '/student';
+  const nextUrl = searchParams.get('next') || searchParams.get('redirect') || '/student';
 
   // Tabs: 'signin' | 'register'
   const [authMode, setAuthMode] = useState<'signin' | 'register'>('signin');
@@ -52,10 +52,7 @@ function LoginForm() {
     try {
       const supabase = createClient();
       if (!supabase) {
-        // Fallback for demo when Supabase credentials are not yet entered in .env
-        const demoUser = INITIAL_PROFILES[1]; // Rohan Sharma
-        getDemoStore().setCurrentUser(demoUser);
-        router.push(nextUrl);
+        setAuthError('Supabase is not configured. Please use email sign-in or register below.');
         return;
       }
 
@@ -227,28 +224,15 @@ function LoginForm() {
     }
   };
 
-  // Quick 1-click evaluation logins
-  const handleQuickLogin = (profileId: string) => {
-    const profile = INITIAL_PROFILES.find((p) => p.id === profileId);
-    if (profile) {
-      getDemoStore().setCurrentUser(profile);
-      if (profile.role === 'admin' && (nextUrl === '/student' || nextUrl === '/')) {
-        router.push('/admin');
-      } else {
-        router.push(nextUrl);
-      }
-    }
-  };
-
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <div className="flex justify-center">
           <Link
             href="/"
-            className="w-12 h-12 rounded-2xl bg-emerald-600 flex items-center justify-center text-white shadow-lg shadow-emerald-600/30"
+            className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-600 via-emerald-500 to-teal-400 flex items-center justify-center text-white shadow-xl shadow-emerald-500/25 group hover:scale-105 transition-transform"
           >
-            <BookOpen className="w-6 h-6" />
+            <span className="font-black text-2xl tracking-tighter text-white select-none">Q</span>
           </Link>
         </div>
         <h2 className="mt-4 text-center text-2xl font-black text-gray-900 tracking-tight">
@@ -320,7 +304,7 @@ function LoginForm() {
                     </label>
                     <Input
                       type="email"
-                      placeholder="admin@quietstudy.com or student@example.com"
+                      placeholder="name@example.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       required
@@ -470,38 +454,6 @@ function LoginForm() {
                 </Button>
               </form>
             )}
-
-            {/* 1-Click Evaluation Logins */}
-            <div className="pt-4 border-t border-gray-100">
-              <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-2 text-center">
-                Instant 1-Click Test Logins:
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleQuickLogin('admin-01')}
-                  className="p-2.5 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-left text-xs transition cursor-pointer"
-                >
-                  <div className="font-bold text-blue-900 flex items-center gap-1.5">
-                    <Shield className="w-3.5 h-3.5 text-blue-600" /> Admin
-                  </div>
-                  <div className="text-[10px] text-blue-700 truncate mt-0.5">Dr. Sunita Rao</div>
-                  <div className="text-[9px] text-blue-600 font-mono mt-0.5">&rarr; Opens /admin</div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleQuickLogin('student-01')}
-                  className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-left text-xs transition cursor-pointer"
-                >
-                  <div className="font-bold text-emerald-900 flex items-center gap-1.5">
-                    <User className="w-3.5 h-3.5 text-emerald-600" /> Student
-                  </div>
-                  <div className="text-[10px] text-emerald-700 truncate mt-0.5">Rohan Sharma</div>
-                  <div className="text-[9px] text-emerald-600 font-mono mt-0.5">&rarr; Opens /student</div>
-                </button>
-              </div>
-            </div>
           </CardContent>
         </Card>
       </div>

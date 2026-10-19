@@ -76,6 +76,7 @@ interface StorageData {
   profiles: Profile[];
   fees: FeeRecord[];
   sessions: AttendanceSession[];
+  deletedProfileIds?: string[];
 }
 
 type Listener = () => void;
@@ -527,6 +528,10 @@ export function getDemoStore() {
         created_at: nowIso,
       };
 
+      if (data.deletedProfileIds) {
+        data.deletedProfileIds = data.deletedProfileIds.filter((id) => id !== newId);
+      }
+
       data.profiles.unshift(newProfile);
 
       // Create initial fee record for current month
@@ -663,6 +668,12 @@ export function getDemoStore() {
       // Remove fee records
       data.fees = data.fees.filter((f) => f.user_id !== studentId);
 
+      // Track permanently deleted profile ID to prevent cloud sync resurrection
+      if (!data.deletedProfileIds) data.deletedProfileIds = [];
+      if (!data.deletedProfileIds.includes(studentId)) {
+        data.deletedProfileIds.push(studentId);
+      }
+
       // Clear current user if it was this student
       if (typeof window !== 'undefined') {
         const curr = localStorage.getItem(CURRENT_USER_KEY);
@@ -673,6 +684,11 @@ export function getDemoStore() {
 
       saveStoredData(data);
       return { success: true, message: `Student ${removed.full_name} deleted successfully.` };
+    },
+
+    isStudentDeleted(studentId: string): boolean {
+      const data = getStoredData();
+      return Boolean(data.deletedProfileIds?.includes(studentId));
     },
 
     toggleStudentStatus(studentId: string, status: StudentStatus) {
